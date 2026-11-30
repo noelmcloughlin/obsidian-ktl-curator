@@ -5,16 +5,16 @@ title: Edits engine
 description: "Pure string and object transforms for every write the review session makes: the five verbs' frontmatter and body edits, the log.md Curation and Deprecation lines, the repeated send-back hint, and the two Step-3 templates."
 resource: src/edits.ts
 isPartOf:
-- https://w3id.org/ktl/curator/knowledge/services/ktl-curator-plugin
+  - https://w3id.org/ktl/curator/knowledge/services/ktl-curator-plugin
 dependsOn:
-- https://w3id.org/ktl/curator/knowledge/references/review-session
+  - https://w3id.org/ktl/curator/knowledge/references/review-session
 generated:
   by: process:ktl-librarian
-  at: "2026-10-17T00:18:02Z"
+  at: "2026-11-30T16:57:02Z"
 status: draft
 verified:
-- by: process:ktl-librarian
-  at: "2026-10-15T23:47:44Z"
+  - by: process:ktl-librarian
+    at: "2026-10-15T23:47:44Z"
 ---
 
 # Overview
@@ -25,11 +25,11 @@ verified:
 - `applySendBack` sets `status: draft`. The body edit is separate: `appendOpenQuestion` creates the `## Open questions` heading if absent, or appends under it.
 - `deleteOpenQuestionsSection` removes the whole `## Open questions` section, from its heading to the next heading of level two or above, and leaves one blank line where it was.
 - `applyCorrected` replaces `generated`, appends a `verified` event, and removes `status: draft`. It replaces `generated` rather than appending to it, because `generated` records who produced the *current* content.
-- `applyRetire` sets `status: deprecated` and nothing else.
+- `applyRetire` sets `status: deprecated`. When the person names a successor, it also sets `isReplacedBy: [<id>]` in place of any value already there; with none named, it removes any value an agent proposed.
 - `applyLater` keeps or sets `status: draft`, and sets `stale_after` only if a date was given.
 - `upsertCurationLine` finds or creates today's `## YYYY-MM-DD` heading in `log.md`, and updates the single `**Curation**` line for that curator that day. `parseCurationTally` reads a line's counts back, so the line round-trips: a later verb the same day reads the existing counts before incrementing.
 - `readCurationTally` reads this curator's running tally for today back out of `log.md`, bounded to today's own heading, so the log rather than session state carries the count across a session boundary.
-- `appendDeprecationLine` adds a `**Deprecation**` line right after the Curation line under today's heading when a concept is retired.
+- `appendDeprecationLine` adds a `**Deprecation**` line right after the Curation line under today's heading when a concept is retired. It names the successor after "replaced by" when `applyRetire` recorded one.
 - `repeatedSendBackHint` gives the repeated-mistake hint: two send-backs the same day whose notes share their first four words.
 - `renderCurationPolicyTemplate` / `renderMissingPlaceholder` render the two Step-3 command templates.
 

@@ -1,5 +1,14 @@
 # Change Log
 
+## 2026-11-30
+
+* **Changed**: Edits engine's `applyRetire` now also writes or clears `isReplacedBy` for the successor the person names, and the deprecation log line names that successor, as `src/edits.ts` has done since #129 and #147.
+* **Changed**: Contributing's skills-pin paragraphs now name the `ktl==` pin in `.lokf/pyproject.toml`, the `--pr` flag and the `### Changed` changelog section, as `CONTRIBUTING.md` and `.lokf/scripts/knowledge-sync.sh` have done since #127 and #139.
+* **Changed**: Knowledge registrar gate's validate step now runs `lokf validate` with `--check-excerpts` and `--shacl` too, and always passes `--strict`, plus the pull request's head commit as `--head` alongside `--since`, as `.lokf/justfile` and `.lokf/scripts/knowledge-conventions.sh` have done since #129.
+* **Changed**: LOKF specification names the 0.10.0 toolkit, not 0.9.0, since `.lokf/pyproject.toml`'s floor moved there; `Role` is unchanged, still the fifteenth class.
+* **Changed**: lokf toolkit names the `>=0.10.0` floor and the `shacl` extra `.lokf/pyproject.toml` now pins, and `lokf-check-refs` runs the SHACL check that extra adds.
+* **Changed**: Settings tab adds a `dependsOn` relation to Obsidian plugin developer guidelines, the reference whose declarative-settings requirement sets `manifest.json`'s `minAppVersion: 1.13.0`; the work list named this reference as joined to no other concept.
+
 ## 2026-11-15
 
 * **Changed**: Knowledge website, Contributing and Knowledge sources describe the Hugo site in `website/` that replaced the Astro site, from `website/README.md`, `website/site.toml` and `.github/workflows/knowledge-website.yaml`.
