@@ -11,6 +11,12 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "chore(actions)"
+    # One group, so one pull request carries every bump. The CodeQL
+    # actions must be at the same version, or the analyze step fails.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
   # The plugin's own build/test toolchain (esbuild, TypeScript, ESLint and the
   # obsidianmd plugin). All of it is devDependencies - nothing ships in the
