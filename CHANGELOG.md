@@ -6,6 +6,10 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+### Fixed
+
+- **The shell lint runs the runner image's shellcheck instead of downloading one.**
+
 ## [1.7.14] - 2026-11-26
 
 ### Changed
