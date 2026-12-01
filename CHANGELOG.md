@@ -10,6 +10,10 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 - **The shell lint runs the runner image's shellcheck instead of downloading one.**
 
+### Security
+
+- **The lint tools no longer install a minimatch older than 11.0.1 ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)).** typescript-eslint is at 8.74.0, and an override lifts the `eslint-plugin-n` that `@microsoft/eslint-plugin-sdl` pins from 17.10.3 to 17.24.0, which needs no minimatch. No plugin change.
+
 ### Changed
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.71.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.70.4...v0.71.0).** The release changed `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `website/pyproject.toml` and `website/uv.lock` here. No plugin change.
