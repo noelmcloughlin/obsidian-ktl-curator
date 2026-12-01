@@ -47,6 +47,9 @@
       "@codemirror/state": "$@codemirror/state",
       "@codemirror/view": "$@codemirror/view",
       "moment": "2.31.0"
+    },
+    "@microsoft/eslint-plugin-sdl": {
+      "eslint-plugin-n": "17.24.0"
     }
   }
 }
