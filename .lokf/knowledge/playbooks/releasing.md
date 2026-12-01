@@ -16,7 +16,7 @@ generated:
   at: "2026-11-02T13:23:24Z"
 verified:
   - by: process:ktl-librarian
-    at: "2026-11-02T13:23:24Z"
+    at: "2026-11-30T16:57:02Z"
 ---
 
 Nobody picks the version by hand. Commits typed with Conventional Commits decide it, and `CHANGELOG.md`'s `## [Unreleased]` section is the release note.
