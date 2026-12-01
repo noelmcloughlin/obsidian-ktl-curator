@@ -2,7 +2,7 @@
 type: Service
 id: https://w3id.org/ktl/curator/knowledge/services/curator-view
 title: Curator side panel
-description: "The \"Curate\" ItemView - the read-only trust report (health chips, ranked queue, open questions, active-note card) and the one-concept-at-a-time review card (evidence-first: source, claim, current trust, then the question)."
+description: 'The "Curate" ItemView - the read-only trust report (health chips, ranked queue, open questions, active-note card) and the one-concept-at-a-time review card (evidence-first: source, claim, current trust, then the question).'
 resource: src/curator-view.ts
 isPartOf:
   - https://w3id.org/ktl/curator/knowledge/services/ktl-curator-plugin
@@ -14,7 +14,7 @@ generated:
 status: draft
 verified:
   - by: process:ktl-librarian
-    at: "2026-10-16T23:47:52Z"
+    at: "2026-11-30T16:57:02Z"
 ---
 
 # Overview

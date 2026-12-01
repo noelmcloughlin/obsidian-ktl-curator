@@ -9,7 +9,7 @@ isPartOf:
   - https://w3id.org/ktl/curator/knowledge/playbooks/knowledge-sources
 generated:
   by: process:ktl-librarian
-  at: "2026-11-15T03:15:58Z"
+  at: "2026-11-30T16:57:02Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -36,7 +36,7 @@ The checklist also asks for these:
 - A change to plugin behaviour adds a line or two under `## [Unreleased]` in `CHANGELOG.md`. The release pipeline refuses an empty one.
 - A link into a sibling repository already resolves on that repository's `main`, since the link check follows it.
 - `src/lokf-vocab.json` is refreshed with `npm run build-vocab`, and the result committed, only when the sidecar's pinned `lokf` moves.
-- The skills pin moves with the sidecar copies: each week `knowledge-sync.yaml` opens one pull request that moves `TRUST_LADDER_SKILLS_REF` and `TRUST_LADDER_SKILLS_SHA` to the newest release and copies every template that release lists over the copy here. To move sooner, run `.lokf/scripts/knowledge-sync.sh --branch <tag>`. Never move the pin alone: the install step installs nothing when the two disagree.
+- The `ktl==` pin in `.lokf/pyproject.toml` and the sidecar copies move together. Each week `knowledge-sync.yaml` opens one pull request that moves the pin to the newest release and copies every template that release lists over the copy here. To move sooner, run `.lokf/scripts/knowledge-sync.sh --pr <tag>`. Never move `ktl==` alone: the install step installs nothing when the two disagree.
 - A pull request whose commits would release carries the releasing type in its title (`feat:`, `fix:`, `security:`, or a breaking `!`), because a squash merge takes its subject from the title and the `plan` job refuses a mismatch.
 - CI fails an action that is not pinned to a commit. Dependabot bumps the pinned action SHAs and the npm devDependencies.
 
@@ -45,6 +45,6 @@ The checklist also asks for these:
 - It reads `knowledge-sync.manifest` out of the release tag, never from a working tree, so the release itself lists the templates.
 - It copies each listed template that this repository already carries over its copy. It adds a missing one only when ktl-sidecar installs that template on every host, or when a file here needs it.
 - Because `website/site.toml` is here, it also copies the ktl-website templates over `website/` and `.github/workflows/knowledge-website.yaml`. It leaves out `site.toml`, `README.md` and `assets/css/custom.css`, which this repository owns.
-- It moves `TRUST_LADDER_SKILLS_REF` and `TRUST_LADDER_SKILLS_SHA` to the tag and the commit that tag names, and writes the changelog entry under `## [Unreleased]` and `### Security`.
+- It moves the `ktl==` pin in `.lokf/pyproject.toml` to the tag's version and locks it in `.lokf/uv.lock`. It writes the changelog entry under `## [Unreleased]` and `### Changed`.
 
 The weekly pull request changes no workflow but the pin. The workflow holds the other workflow changes back for a person to apply from the run, or pushes them as a second commit once a reviewer of the Environment that `KNOWLEDGE_SYNC_REVIEW_ENVIRONMENT` names approves.

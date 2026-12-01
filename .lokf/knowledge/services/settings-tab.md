@@ -8,13 +8,15 @@ isPartOf:
   - https://w3id.org/ktl/curator/knowledge/services/ktl-curator-plugin
 generated:
   by: process:ktl-librarian
-  at: "2026-11-12T14:52:03Z"
+  at: "2026-11-30T16:57:02Z"
 status: draft
 verified:
   - by: process:ktl-librarian
     at: "2026-10-15T23:47:44Z"
 sources:
   - resource: src/settings-model.ts
+dependsOn:
+  - https://w3id.org/ktl/curator/knowledge/references/obsidian-plugin-guidelines
 ---
 
 # Overview

@@ -15,7 +15,7 @@ generated:
 status: draft
 verified:
   - by: process:ktl-librarian
-    at: "2026-10-18T00:10:24Z"
+    at: "2026-11-30T16:57:02Z"
 ---
 
 The companion Knowledge Trust Ladder (KTL) project describes four levels of trust a claim in a bundle can earn: schema-valid, source-consistent, human-confirmed and proven-in-use. Each proves less than its name suggests, and only the third yields a claim someone has agreed to stand behind.

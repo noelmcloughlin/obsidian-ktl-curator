@@ -14,7 +14,7 @@ generated:
 status: draft
 verified:
   - by: process:ktl-librarian
-    at: "2026-10-16T23:48:28Z"
+    at: "2026-11-30T16:57:02Z"
 sources:
   - resource: src/bundle.ts
 description: "What LOKF, the Linked Open Knowledge Format, means: a semantic profile of OKF that binds every field and relationship to a public vocabulary, so a bundle turns into a knowledge graph that SPARQL can query."
