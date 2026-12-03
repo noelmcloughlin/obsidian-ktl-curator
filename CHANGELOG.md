@@ -6,6 +6,8 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-03
+
 ### Added
 
 - **Confirm and *Wrong - I corrected it* record the state of the source: an event's `revision` holds the `sha256:` digest of the concept's `resource` when that file is in the vault.** A URL or a file outside the vault gets none, so the plugin still makes no network request.
