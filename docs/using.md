@@ -17,9 +17,9 @@ This page lists the panel, the review card and its five verbs, the in-editor aid
 
 | Verb | What gets written into the concept |
 | --- | --- |
-| **Confirm** | your `verified` event appended, `draft` cleared, the next review date you accepted |
+| **Confirm** | your `verified` event appended, `draft` cleared, the next review date you accepted. When the concept's `resource` is a file in the vault, the event's `revision` holds the file's `sha256:` digest, the state you were shown. A URL or a file outside the vault gets no `revision` |
 | **Wrong - send back** | `status: draft`, and your note under `## Open questions` for the librarian |
-| **Wrong - I corrected it** | you make the edit yourself; this records that you authored it, and confirms it |
+| **Wrong - I corrected it** | you make the edit yourself; this records that you authored it, and confirms it, with a `revision` as for **Confirm** |
 | **Retire** | `status: deprecated`, and `isReplacedBy` when you name a successor; plus its own dated line in the bundle's `log.md`, which links the successor |
 | **Later** | keeps it a draft; a review date only if you type one |
 
