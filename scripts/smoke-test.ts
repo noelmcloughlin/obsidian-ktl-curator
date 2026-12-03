@@ -61,6 +61,7 @@ import { trustLabel, handoffLabel } from "../src/trust-label";
 import { detectSuggestContext, withinFrontmatter, kindForKey } from "../src/suggest-context";
 import {
   normalizeVerified,
+  sha256Revision,
   applyConfirm,
   applyStaleAfter,
   applySendBack,
@@ -653,6 +654,35 @@ section("edits.ts - Wrong / corrected", () => {
   const events = next["verified"] as { by: string; at: string }[];
   expect("verified event appended, prior preserved", events.length === 2 && events[0]!.by === "process:ktl-librarian", JSON.stringify(events));
   expect("status: draft removed", !("status" in next), "");
+});
+
+section("edits.ts - revision on the person's event", () => {
+  const pinned = { ...structuredClone(EXAMPLE_FM), verified: [{ by: "human:grace", at: "2026-09-01T10:00:00Z", revision: "sha256:abc", note: "kept" }] };
+  const kept = normalizeVerified(pinned.verified);
+  expect("normalizeVerified keeps revision and any other key", kept[0]!.revision === "sha256:abc" && kept[0]!["note"] === "kept", JSON.stringify(kept));
+
+  const confirmed = applyConfirm(structuredClone(pinned), "ada", "2026-09-08T14:00:00Z", "sha256:def");
+  const events = confirmed["verified"] as { by: string; at: string; revision?: string }[];
+  expect("Confirm keeps an earlier event's revision", events[0]!.revision === "sha256:abc", JSON.stringify(events));
+  expect("Confirm records the revision it is given", events[1]!.revision === "sha256:def", JSON.stringify(events));
+
+  const unknown = applyConfirm(structuredClone(EXAMPLE_FM), "ada", "2026-09-08T14:00:00Z");
+  const last = (unknown["verified"] as Record<string, unknown>[]).at(-1)!;
+  expect("Confirm with no revision writes no revision key", !("revision" in last), JSON.stringify(last));
+
+  const corrected = applyCorrected(structuredClone(EXAMPLE_FM), "ada", "2026-09-08T14:05:00Z", "sha256:def");
+  const correctedLast = (corrected["verified"] as Record<string, unknown>[]).at(-1)!;
+  expect("Corrected records the revision it is given", correctedLast["revision"] === "sha256:def", JSON.stringify(correctedLast));
+});
+
+// The digest of "abc" from FIPS 180-2, appendix B.1.
+const abcRevision = await sha256Revision(new TextEncoder().encode("abc").buffer);
+section("edits.ts - sha256Revision", () => {
+  expect(
+    "the digest is sha256: and lowercase hex",
+    abcRevision === "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    abcRevision
+  );
 });
 
 section("edits.ts - Retire", () => {

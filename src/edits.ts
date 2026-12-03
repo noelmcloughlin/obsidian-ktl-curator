@@ -8,10 +8,13 @@
 export interface VerifiedEvent {
   by: string;
   at: string; // ISO 8601 UTC, e.g. "2026-09-08T14:00:00Z"
+  revision?: string; // the state of the source the event checked
+  [key: string]: unknown; // any other key an event carries is kept as written
 }
 
 /** Bare `verified: {by, at}` becomes a one-element list; a missing key
- *  becomes an empty list. Never mutates an existing event. */
+ *  becomes an empty list. Never mutates an existing event: every key it
+ *  carries, such as `revision`, comes through. */
 export function normalizeVerified(raw: unknown): VerifiedEvent[] {
   const asEvent = (v: unknown): VerifiedEvent | null => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
@@ -20,7 +23,7 @@ export function normalizeVerified(raw: unknown): VerifiedEvent[] {
     const at = obj["at"];
     if (typeof by !== "string") return null;
     const atStr = typeof at === "string" ? at : at instanceof Date ? at.toISOString() : "";
-    return { by, at: atStr };
+    return { ...obj, by, at: atStr };
   };
   if (raw === undefined) return [];
   if (Array.isArray(raw)) return raw.map(asEvent).filter((e): e is VerifiedEvent => e !== null);
@@ -28,18 +31,35 @@ export function normalizeVerified(raw: unknown): VerifiedEvent[] {
   return single ? [single] : [];
 }
 
+/** The person's new event, with the state of the source they checked when
+ *  the caller knows it. */
+function humanEvent(curatorId: string, now: string, revision?: string): VerifiedEvent {
+  return revision ? { by: `human:${curatorId}`, at: now, revision } : { by: `human:${curatorId}`, at: now };
+}
+
+/** A `revision` for a source file: `sha256:` and the hex digest of its bytes,
+ *  the form the skills' report compares with the file as committed. */
+export async function sha256Revision(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `sha256:${hex}`;
+}
+
 /** Confirm: append the person's verified event (existing events untouched,
  *  bare mapping normalized to a list first), delete `status` if it was
- *  `draft`. `stale_after` is set by the caller only after the date is
- *  accepted (a separate call to `applyStaleAfter`), per §6.3. */
+ *  `draft`. `revision` is the state of the concept's `resource` as the person
+ *  was shown it; leave it out when unknown. `stale_after` is set by the caller
+ *  only after the date is accepted (a separate call to `applyStaleAfter`),
+ *  per §6.3. */
 export function applyConfirm(
   fm: Record<string, unknown>,
   curatorId: string,
-  now: string
+  now: string,
+  revision?: string
 ): Record<string, unknown> {
   const next = { ...fm };
   const events = normalizeVerified(fm["verified"]);
-  events.push({ by: `human:${curatorId}`, at: now });
+  events.push(humanEvent(curatorId, now, revision));
   next["verified"] = events;
   if (next["status"] === "draft") delete next["status"];
   return next;
@@ -57,18 +77,20 @@ export function applySendBack(fm: Record<string, unknown>): Record<string, unkno
 }
 
 /** Wrong - I corrected it: `generated` is REPLACED (not appended, it records
- *  who produced the current content), a verified event is appended, and
- *  `status: draft` is removed. The frontmatter fact itself was already
- *  edited by the person in the editor - this only records the provenance. */
+ *  who produced the current content), a verified event is appended, with
+ *  `revision` as for Confirm, and `status: draft` is removed. The frontmatter
+ *  fact itself was already edited by the person in the editor - this only
+ *  records the provenance. */
 export function applyCorrected(
   fm: Record<string, unknown>,
   curatorId: string,
-  now: string
+  now: string,
+  revision?: string
 ): Record<string, unknown> {
   const next = { ...fm };
   next["generated"] = { by: `human:${curatorId}`, at: now };
   const events = normalizeVerified(fm["verified"]);
-  events.push({ by: `human:${curatorId}`, at: now });
+  events.push(humanEvent(curatorId, now, revision));
   next["verified"] = events;
   if (next["status"] === "draft") delete next["status"];
   return next;

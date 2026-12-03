@@ -46,6 +46,7 @@ import {
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
   repeatedSendBackHint,
+  sha256Revision,
   upsertCurationLine,
   type CurationTally,
 } from "./edits";
@@ -896,13 +897,30 @@ export default class KtlCuratorPlugin extends Plugin {
     return true;
   }
 
+  /**
+   * The state of a concept's `resource` for the person's event: the digest of
+   * the file when it is in the vault, as the review card opens it. A URL or a
+   * file outside the vault gives none, since the plugin reads neither, and
+   * the event then records no `revision`, which means unrecorded.
+   */
+  async resourceRevision(file: TFile, root: string): Promise<string | undefined> {
+    const resource: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.["resource"];
+    if (typeof resource !== "string" || !resource.trim()) return undefined;
+    const resolution = this.resolveSource(resource, root);
+    if (resolution.kind !== "vault" || !resolution.vaultPath) return undefined;
+    const source = this.app.vault.getAbstractFileByPath(resolution.vaultPath);
+    if (!(source instanceof TFile)) return undefined;
+    return sha256Revision(await this.app.vault.readBinary(source));
+  }
+
   async confirm(file: TFile, record: TrustRecord, root: string, staleAfter: string, openQuestionsAnswered: boolean | null): Promise<void> {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
+    const revision = await this.resourceRevision(file, root);
     const now = nowIso();
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyStaleAfter(applyConfirm(fm, curatorId, now), staleAfter);
+      const next = applyStaleAfter(applyConfirm(fm, curatorId, now, revision), staleAfter);
       Object.keys(fm).forEach((k) => delete fm[k]);
       Object.assign(fm, next);
     });
@@ -940,9 +958,10 @@ export default class KtlCuratorPlugin extends Plugin {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
+    const revision = await this.resourceRevision(file, root);
     const now = nowIso();
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyCorrected(fm, curatorId, now);
+      const next = applyCorrected(fm, curatorId, now, revision);
       Object.keys(fm).forEach((k) => delete fm[k]);
       Object.assign(fm, next);
     });

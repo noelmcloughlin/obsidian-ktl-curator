@@ -6,8 +6,13 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+### Added
+
+- **Confirm and *Wrong - I corrected it* record the state of the source: an event's `revision` holds the `sha256:` digest of the concept's `resource` when that file is in the vault.** A URL or a file outside the vault gets none, so the plugin still makes no network request.
+
 ### Fixed
 
+- **A confirmation keeps every key of the events already there, so an earlier event's `revision` is no longer dropped.**
 - **The shell lint runs the runner image's shellcheck instead of downloading one.**
 
 ### Security
