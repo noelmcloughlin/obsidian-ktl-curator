@@ -11,7 +11,7 @@ generated:
 status: draft
 verified:
   - by: process:ktl-librarian
-    at: "2026-11-30T16:57:02Z"
+    at: "2026-12-07T16:49:08Z"
 ---
 
 # Knowledge sources

@@ -10,7 +10,7 @@ dependsOn:
   - https://w3id.org/ktl/curator/knowledge/references/review-session
 generated:
   by: process:ktl-librarian
-  at: "2026-11-30T16:57:02Z"
+  at: "2026-12-07T16:49:08Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -21,10 +21,11 @@ verified:
 
 `src/edits.ts` has no Obsidian dependency. The caller (`main.ts`) reads the current frontmatter and body and passes them through one of these functions. It then writes the result back with `processFrontMatter` for the frontmatter and `vault.process` for the body and `log.md`.
 
-- `applyConfirm` appends the person's `verified` event. It normalizes a bare mapping to a list first, never touches a prior event, and removes `status: draft`. `applyStaleAfter` sets `stale_after`, in a separate call made only after the person accepts the proposed date.
+- `applyConfirm` appends the person's `verified` event, with an optional `revision` holding the `sha256:` digest of the `resource` as the person was shown it. `normalizeVerified` turns a bare mapping into a one-element list, never touches a prior event, and now keeps every other key an existing event already carries, `revision` among them, rather than dropping it. It removes `status: draft`. `applyStaleAfter` sets `stale_after`, in a separate call made only after the person accepts the proposed date.
+- `sha256Revision` hex-digests a file's bytes with Web Crypto's `SHA-256` and returns them as `sha256:<hex>`, the `revision` value `applyConfirm` and `applyCorrected` take; the caller (`main.ts`) supplies it only when the concept's `resource` resolves to a file inside the vault, so a URL or a file outside the vault leaves `revision` unset and the plugin reads neither over the network.
 - `applySendBack` sets `status: draft`. The body edit is separate: `appendOpenQuestion` creates the `## Open questions` heading if absent, or appends under it.
 - `deleteOpenQuestionsSection` removes the whole `## Open questions` section, from its heading to the next heading of level two or above, and leaves one blank line where it was.
-- `applyCorrected` replaces `generated`, appends a `verified` event, and removes `status: draft`. It replaces `generated` rather than appending to it, because `generated` records who produced the *current* content.
+- `applyCorrected` replaces `generated`, appends a `verified` event with the same optional `revision` as `applyConfirm`, and removes `status: draft`. It replaces `generated` rather than appending to it, because `generated` records who produced the *current* content.
 - `applyRetire` sets `status: deprecated`. When the person names a successor, it also sets `isReplacedBy: [<id>]` in place of any value already there; with none named, it removes any value an agent proposed.
 - `applyLater` keeps or sets `status: draft`, and sets `stale_after` only if a date was given.
 - `upsertCurationLine` finds or creates today's `## YYYY-MM-DD` heading in `log.md`, and updates the single `**Curation**` line for that curator that day. `parseCurationTally` reads a line's counts back, so the line round-trips: a later verb the same day reads the existing counts before incrementing.
