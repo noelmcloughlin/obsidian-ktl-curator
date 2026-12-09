@@ -13,7 +13,7 @@ hasPart:
   - https://w3id.org/ktl/curator/knowledge/services/in-editor-aids
 generated:
   by: process:ktl-librarian
-  at: "2026-10-15T23:47:44Z"
+  at: "2026-12-07T16:49:08Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -35,6 +35,7 @@ verified:
 - Reading each candidate concept's frontmatter and headings through `metadataCache.getFileCache` (a scan that reads no note content), building one `TrustRecord` per concept, and computing the ranked queue and health counts per bundle root.
 - Prompting once, through a modal, for the curator id (`ensureCuratorId`): a slug validated against `^[a-z0-9][a-z0-9-]*$`, and refused if it contains `@`.
 - The five verdict methods (`confirm`, `sendBack`, `corrected`, `retire`, `later`), each writing through `app.fileManager.processFrontMatter` and the body and `log.md` through the atomic `app.vault.process`, and upserting the day's `**Curation**` line in the bundle's `log.md`.
+- `resourceRevision(file, root)` reads the concept's `resource` from `metadataCache` and, only when it resolves to a file inside the vault, reads that file's bytes and returns edits-engine's `sha256Revision` digest; a URL or a file outside the vault yields none, so the plugin reads neither over the network. `confirm` and `corrected` call it before writing, and pass the result to `applyConfirm`/`applyCorrected` as the event's `revision`.
 - The mtime guard on "Wrong - I corrected it". `recordCardOpened(file)` notes the file's `mtime` when its review card opens. `hasReviewedCard(file)` keeps the verb disabled until the card has been open at least once this session. `hasChangedSinceCardOpened(file)` is true when the `mtime` has changed since. When it has not, the card asks "The note hasn't changed - did you mean Confirm?" before it records the correction.
 - Six commands: Open curator panel, Create curation policy, Record something missing, Review the next concept in the queue, Review the active note, and Look up a LOKF field. A ribbon icon and a status-bar item also open the panel, and the ribbon carries the `ktl-trust-ladder-check` icon that `curator-view.ts` draws.
 - The type vocabulary (added 2026-09-14): `CuratorSettings.knownTypes`, defaulting to the manifest's `KNOWN_LOKF_TYPES`, is handed to every `buildTrustRecord` call and to `policyOverridesFor`'s `parseCurationPolicyTable`. A vocabulary-fit entry's message now reads "not one of the known vocabulary classes".

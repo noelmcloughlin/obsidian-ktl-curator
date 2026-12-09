@@ -9,7 +9,7 @@ isPartOf:
   - https://w3id.org/ktl/curator/knowledge/playbooks/knowledge-sources
 generated:
   by: process:ktl-librarian
-  at: "2026-11-30T16:57:02Z"
+  at: "2026-12-07T16:49:08Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -22,6 +22,8 @@ sources:
     title: the weekly pull request and the workflow changes it holds back
   - resource: scripts/smoke-test.ts
     title: the seven pure modules the smoke test runs against the fixtures
+references:
+  - https://w3id.org/ktl/curator/knowledge/references/review-session
 ---
 
 Development needs Node 20 or later, and CI builds on 20, 22 and 24. `npm install` and then `npm run dev` start esbuild in watch mode, which rebuilds `src/main.ts` into `main.js`. `main.js` is generated and git-ignored, so a fresh clone has none until you build.

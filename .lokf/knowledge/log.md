@@ -1,5 +1,11 @@
 # Change Log
 
+## 2026-12-07
+
+* **Changed**: Edits engine's `applyConfirm` and `applyCorrected` take an optional `revision`, the sha256 digest of the confirmed `resource`, and `normalizeVerified` keeps every key an existing `verified` event carries instead of dropping any beyond `by`/`at`; `sha256Revision` computes that digest, as `src/edits.ts` has done since #158.
+* **Changed**: KTL Curator plugin's `resourceRevision` reads a confirmed concept's `resource` from the vault and hands its sha256 digest to `confirm` and `corrected` as the event's `revision`, as `src/main.ts` has done since #158.
+* **Changed**: Contributing to the plugin gains a `references` relation to Review session, the spec of record its own checklist cites for write limits; the work list found this playbook joined only to Releasing and Knowledge sources.
+
 ## 2026-11-30
 
 * **Changed**: Edits engine's `applyRetire` now also writes or clears `isReplacedBy` for the successor the person names, and the deprecation log line names that successor, as `src/edits.ts` has done since #129 and #147.
