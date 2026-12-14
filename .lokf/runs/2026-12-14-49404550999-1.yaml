@@ -1,0 +1,30 @@
+id: 49404550999-1
+workflow: knowledge-librarian
+trigger: schedule
+started_at: '2026-12-14T22:05:45Z'
+ended_at: '2026-12-14T22:12:38Z'
+commit: 96e29491341858e50c92f76dcc1695de1026c7b7
+work_list: sha256:031251da6abb52b36d3da41a5f3e4238171afeec94d83199e5389bacc146eb39
+patch_file: sha256:b0038234a4dc2065d3fb5480e882bac220aa622ca51102816a678f598cf35e5b
+agents:
+- role: skill
+  name: ktl-librarian
+  version: 0.75.0
+- role: harness
+  name: npx -y @anthropic-ai/claude-code@2.1.281 --permission-mode dontAsk --allowedTools
+    Read,Edit(.lokf/patch.yaml),Bash(git:*),Bash(uv:*),Bash(uvx:*),Bash(just:*),Bash(bash:*)
+agent_exit: 0
+checks:
+- name: write-scope
+  result: success
+- name: pen
+  result: success
+- name: lokf-validate
+  result: success
+- name: conventions
+  result: success
+- name: provenance
+  result: success
+outcome: changed
+pull_request: 164
+url: https://github.com/noelmcloughlin/obsidian-ktl-curator/actions/runs/49404550999/attempts/1
