@@ -35,9 +35,9 @@
     "esbuild": "0.28.2",
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.6.0",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "jiti": "^2.6.1",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "obsidian": "latest",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3"
