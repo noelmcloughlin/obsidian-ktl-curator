@@ -1,5 +1,11 @@
 # Change Log
 
+## 2026-12-14
+
+* **Changed**: the registrar gate's validate job now also checks each scheduled run's run record against `.lokf/schema/run-record.yaml`, a step `.github/workflows/knowledge-registrar.yaml` gained from the sidecar sync; and the bundle's `lokf` floor is `0.11.0`, not `0.10.0`, per `.lokf/pyproject.toml`.
+* **Changed**: `.lokf/pyproject.toml` now pins `lokf[build,shacl]>=0.11.0`, raised from `0.10.0` by the latest sidecar sync.
+* **Changed**: `.github/workflows/knowledge-sync.yaml` now runs daily, not weekly, and no longer offers a second-commit path through an approving Environment; a held workflow change always waits for a person to apply it from the run's attachment.
+
 ## 2026-12-07
 
 * **Changed**: Edits engine's `applyConfirm` and `applyCorrected` take an optional `revision`, the sha256 digest of the confirmed `resource`, and `normalizeVerified` keeps every key an existing `verified` event carries instead of dropping any beyond `by`/`at`; `sha256Revision` computes that digest, as `src/edits.ts` has done since #158.

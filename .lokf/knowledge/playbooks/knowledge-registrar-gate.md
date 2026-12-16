@@ -9,6 +9,8 @@ sources:
   - resource: .github/workflows/knowledge-registrar.yaml
   - resource: .lokf/scripts/knowledge-conventions.sh
   - resource: .lokf/scripts/knowledge-provenance.sh
+  - resource: .lokf/scripts/knowledge-runs.py
+  - resource: .lokf/schema/run-record.yaml
   - resource: .lokf/justfile
   - resource: SECURITY.md
 relatedTo:
@@ -18,11 +20,11 @@ dependsOn:
   - https://w3id.org/ktl/curator/knowledge/references/lokf-toolkit
 generated:
   by: process:ktl-librarian
-  at: "2026-11-30T16:57:02Z"
+  at: "2026-12-14T22:11:53Z"
 status: draft
 verified:
   - by: process:ktl-librarian
-    at: "2026-11-02T13:23:24Z"
+    at: "2026-12-14T22:11:53Z"
 ---
 
 # Overview
@@ -33,9 +35,11 @@ The workflow runs on a pull request that touches `.lokf/**`, `knowledge_bundle/*
 
 ## validate: "Validate the LOKF bundle"
 
-This job runs on every trigger. It checks out the full history with `persist-credentials: false`, and installs the toolkit with `uv sync --locked`, so it runs the toolkit `.lokf/uv.lock` names, each file checked against its recorded hash. This repository's `.lokf/pyproject.toml` names `rust-just`, so it then runs the justfile's `lokf-check-refs` recipe through `uv run --locked just`, at the version `.lokf/uv.lock` pins (`1.59.0`); a host whose lock holds no such pin falls back to `uvx --from rust-just==1.47.0 just`. That recipe runs `lokf validate --check-refs --check-excerpts --shacl`, since this bundle's `lokf[build,shacl]>=0.10.0` pin gives the toolkit `pyshacl`. It runs schema validation, checks that every typed-relation target in the bundle's own namespace resolves to a concept, checks that every local `sources[].excerpt` matches its file, and checks that the projected graph keeps LOKF's SHACL shapes. A host with a domain vocabulary names it as `schema :=` in `.lokf/justfile` and the recipe passes it, so no host edits the workflow. This repository's `schema` is empty.
+This job runs on every trigger. It checks out the full history with `persist-credentials: false`, and installs the toolkit with `uv sync --locked`, so it runs the toolkit `.lokf/uv.lock` names, each file checked against its recorded hash. This repository's `.lokf/pyproject.toml` names `rust-just`, so it then runs the justfile's `lokf-check-refs` recipe through `uv run --locked just`, at the version `.lokf/uv.lock` pins (`1.59.0`); a host whose lock holds no such pin falls back to `uvx --from rust-just==1.47.0 just`. That recipe runs `lokf validate --check-refs --check-excerpts --shacl`, since this bundle's `lokf[build,shacl]>=0.11.0` pin gives the toolkit `pyshacl`. It runs schema validation, checks that every typed-relation target in the bundle's own namespace resolves to a concept, checks that every local `sources[].excerpt` matches its file, and checks that the projected graph keeps LOKF's SHACL shapes. A host with a domain vocabulary names it as `schema :=` in `.lokf/justfile` and the recipe passes it, so no host edits the workflow. This repository's `schema` is empty.
 
-The last step runs `bash scripts/knowledge-conventions.sh knowledge`, which checks what `lokf validate` cannot see: one ISO-date heading per day in `log.md`, quoted timestamps, `verified` as a list with one librarian event, and open questions in the shape the curator reads. The step always passes `--strict` too. On a pull request it also passes the merge base as `--since` and the head commit as `--head`, so rule 14 reads each of the pull request's commits (a commit that records a person's confirmation changes only the verdict), and rule 6 now also reads them, refusing a `revision` pinned to a commit the base gained after it, the case a squash merge or a rebase could otherwise hide. A scheduled run has no base and skips both bounds.
+The next step runs `bash scripts/knowledge-conventions.sh knowledge`, which checks what `lokf validate` cannot see: one ISO-date heading per day in `log.md`, quoted timestamps, `verified` as a list with one librarian event, and open questions in the shape the curator reads. The step always passes `--strict` too. On a pull request it also passes the merge base as `--since` and the head commit as `--head`, so rule 14 reads each of the pull request's commits (a commit that records a person's confirmation changes only the verdict), and rule 6 now also reads them, refusing a `revision` pinned to a commit the base gained after it, the case a squash merge or a rebase could otherwise hide. A scheduled run has no base and skips both bounds.
+
+The validate job's last step checks each run record under `.lokf/runs/` against `.lokf/schema/run-record.yaml`, with `.lokf/scripts/knowledge-runs.py check`; it runs only when the script and at least one run record exist, and otherwise says there is none to check. A run record says which software ran a scheduled librarian run, what it used and generated, and how the run ended, and carries no concept's claim: no trust label reads it. The `record` job of `knowledge-librarian.yaml` writes one after each run that gets past the switch.
 
 ## provenance: "Check new human confirmations"
 
