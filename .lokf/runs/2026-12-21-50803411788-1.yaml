@@ -1,0 +1,17 @@
+id: 50803411788-1
+workflow: knowledge-librarian
+trigger: schedule
+started_at: '2026-12-21T12:44:38Z'
+ended_at: '2026-12-21T12:45:30Z'
+commit: 83fef700c5396c7e18225ddf7b024e59b3f36fb8
+work_list: sha256:fdbbb13f97c5173ede6e4d0c6976f41730385a05a8d71393242f3b7501f6b779
+agents:
+- role: skill
+  name: ktl-librarian
+  version: 0.75.0
+- role: harness
+  name: npx -y @anthropic-ai/claude-code@2.1.281 --permission-mode dontAsk --allowedTools
+    Read,Edit(/.lokf/patch.yaml),Bash(git:*),Bash(uv:*),Bash(uvx:*),Bash(just:*),Bash(bash:*)
+agent_exit: 1
+outcome: agent_failed
+url: https://github.com/noelmcloughlin/obsidian-ktl-curator/actions/runs/50803411788/attempts/1
