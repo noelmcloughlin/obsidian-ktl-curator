@@ -28,18 +28,18 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "^6.44.3",
     "@eslint/js": "^9.39.4",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.15.0",
     "jiti": "^2.6.1",
-    "js-yaml": "^5.5.1",
+    "js-yaml": "^5.6.0",
     "obsidian": "latest",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.3"
   },
   "overrides": {
