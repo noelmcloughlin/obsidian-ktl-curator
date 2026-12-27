@@ -361,6 +361,20 @@ section("trust.ts - dueSoonDays is honoured, not hardcoded", () => {
   expect("a narrower window never makes it past review", !build(7).pastReview, "");
 });
 
+section("trust.ts - a review date is past from its instant, and one that does not read is never fresh", () => {
+  const at = (stale_after: unknown, now: string): TrustRecord =>
+    buildTrustRecord({ path: "x.md", bundleRoot: "", frontmatter: { stale_after }, headings: [], mintId: () => "x" }, now);
+  expect("a time later today is not yet past", !at("2026-09-10T10:00:00Z", "2026-09-10T09:00:00Z").pastReview, "");
+  expect("a time later today is due soon", at("2026-09-10T10:00:00Z", "2026-09-10T09:00:00Z").dueSoon, "");
+  expect("the same time an hour on is past", at("2026-09-10T10:00:00Z", "2026-09-10T11:00:00Z").pastReview, "");
+  expect("an offset is converted to UTC first", at("2026-09-10T15:00:00+05:30", "2026-09-10T09:40:00Z").pastReview, "");
+  expect("a bare date is its day at 00:00 UTC", at("2026-09-10", "2026-09-10T00:00:00Z").pastReview && !at("2026-09-11", "2026-09-10T23:59:59Z").pastReview, "");
+  expect("a time with no offset does not read, so it is past", at("2026-09-10T10:00:00", TODAY).pastReview, "");
+  expect("a day the calendar lacks is past, not rolled over", at("2026-02-30", TODAY).pastReview && !at("2026-02-30", TODAY).dueSoon, "");
+  expect("words are past", at("next spring", TODAY).pastReview, "");
+  expect("a null or empty value is no review date", !at(null, TODAY).pastReview && !at("", TODAY).pastReview && !at(undefined, TODAY).pastReview, "");
+});
+
 section("trust.ts - due-soon flips to past-review when today advances", () => {
   const { records } = loadFixtureBundle();
   const dueSoonRaw = records.find((r) => r.path.endsWith("due-soon.md"))!;

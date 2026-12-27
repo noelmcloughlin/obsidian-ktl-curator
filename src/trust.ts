@@ -82,6 +82,24 @@ export function normalizeDate(value: unknown): string | null {
   return null;
 }
 
+/** The instant a review date names, as an ISO string in UTC (trust-fields.md,
+ *  Datetimes): a bare `YYYY-MM-DD` is that day at 00:00:00Z, and a time
+ *  written with another offset is converted. A day the calendar lacks, a
+ *  time with no offset and any other text do not read, so `null` comes back
+ *  and the concept is never fresh (OKF 0.3, section 5.5). */
+export function normalizeInstant(value: unknown): string | null {
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/);
+  if (!m) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // Date rolls 2026-02-30 over to March, where the report reads no date.
+  if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+  const at = new Date(m[4] === undefined ? `${text}T00:00:00Z` : text);
+  return isNaN(at.getTime()) ? null : at.toISOString();
+}
+
 function addDays(isoDate: string, days: number): string {
   const d = new Date(isoDate + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + days);
@@ -144,10 +162,14 @@ export interface TrustInputs {
  *  it lazily only for concepts that have the heading (§5.2). */
 export function buildTrustRecord(
   inputs: TrustInputs,
-  today: string,
+  now: string,
   dueSoonDays: number = DEFAULT_DUE_SOON_DAYS
 ): TrustRecord {
   const fm = inputs.frontmatter;
+  // `now` is the clock as an ISO instant in UTC, or a day, read as its
+  // first instant. The day it falls on is what "due soon" counts from.
+  const today = now.slice(0, 10);
+  const nowAt = normalizeInstant(now) ?? now;
 
   const typeRaw = fm["type"];
   const type = typeof typeRaw === "string" && typeRaw.trim() ? typeRaw.trim() : null;
@@ -198,12 +220,22 @@ export function buildTrustRecord(
     }
   }
 
-  const staleAfter = normalizeDate(fm["stale_after"]);
+  // A review date is past from the instant it names, as knowledge-report.sh
+  // and lokf read it, and one that does not read as a date is never fresh.
+  // A null or empty value is not a review date (trust-fields.md, Datetimes).
+  const staleRaw = fm["stale_after"];
+  const hasReviewDate = !(
+    staleRaw === undefined ||
+    staleRaw === null ||
+    (typeof staleRaw === "string" && !staleRaw.trim()) ||
+    (Array.isArray(staleRaw) && staleRaw.length === 0)
+  );
+  const staleAt = hasReviewDate ? normalizeInstant(staleRaw) : null;
   let pastReview = false;
   let dueSoon = false;
-  if (staleAfter) {
-    pastReview = staleAfter <= today;
-    dueSoon = !pastReview && staleAfter <= addDays(today, dueSoonDays);
+  if (hasReviewDate) {
+    pastReview = staleAt === null || staleAt <= nowAt;
+    dueSoon = !pastReview && staleAt !== null && staleAt.slice(0, 10) <= addDays(today, dueSoonDays);
   }
 
   const hasOpenQuestions = hasOpenQuestionsHeading(inputs.headings);

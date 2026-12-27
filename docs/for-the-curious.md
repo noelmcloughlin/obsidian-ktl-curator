@@ -15,7 +15,7 @@ Every label is arithmetic over frontmatter, computed afresh on each refresh and 
 | Reopened | `status: draft` on a concept a person confirmed; a send-back or a question set it. The confirmation still counts, so the rung stays |
 | Retired | `status: deprecated`. Counted once, then excluded from every other label and the queue. Names its successor from `isReplacedBy` |
 | Edited since a person last confirmed it | `generated.at`, or a later `revised.at`, later than the newest `human:` `verified[].at`; the two times compared whole, never by day |
-| Past its review date / due soon | `stale_after` against today |
+| Past its review date / due soon | `stale_after` against the time now; a bare date is that day at 00:00 UTC |
 | *N* other concepts rely on this | concepts whose typed relations target this concept's `id`, across every configured bundle; each relying concept counts once, and a retired concept counts for none and is counted for none |
 | Doesn't fit the known vocabulary | `type` outside the classes listed under *Settings → Type vocabulary*: the pinned LOKF schema's, plus a domain vocabulary's where a bundle has one. Cosmetic; it never moves a concept into the queue |
 
