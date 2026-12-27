@@ -62,7 +62,7 @@
 #   question  one open question, in the curator's shape, with this run's actor
 #   resolve   withdraws one open question this run's actor asked; never a person's note
 #   recheck   this run's own `verified` event, replacing its previous one
-#   repin     another `revision` on this run's own records, for the same source; nothing else changes
+#   repin     another `revision` on this run's own records, for the same source, or a first one where they have none; nothing else changes
 #   delete    the concept, its index bullets, and a log line saying why
 #   reindex   both index bullets re-derived from the frontmatter; the concept itself is not touched
 # An operation may carry only the keys it reads, which KEYS below lists.
@@ -266,7 +266,7 @@ ops:
   - op: recheck                  # this run's own verified event, replacing its previous one where it stood
     path: glossary/order.md
 
-  - op: repin                    # another revision on this run's own records, once a rebase, an amend or a squash has replaced the commit; the source is the same, so no day and no text changes
+  - op: repin                    # another revision on this run's own records, once a rebase, an amend or a squash has replaced the commit, or a first one where they have none; the source is the same, so no day and no text changes
     path: glossary/customer.md
     revision: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"   # the digest of the file as committed, or the full hash of a commit the history of HEAD holds
 
@@ -972,7 +972,7 @@ class Bundle:
         return hashlib.sha256(done.stdout).hexdigest() if done.returncode == 0 else None
 
     def repin(self, op: dict) -> None:
-        """Another `revision` on this run's own records, for a source that is the same. A rebase, an amend or a squash replaces a commit, and a pin on it then names nothing, which rule 6 of knowledge-conventions.sh refuses. The day each record carries stays, and so does the text, so a concept a person confirmed still reads as confirmed. A person's event is never touched.
+        """Another `revision` on this run's own records, for a source that is the same, or a first one on a record that has none. A rebase, an amend or a squash replaces a commit, and a pin on it then names nothing, which rule 6 of knowledge-conventions.sh refuses. A refresh that passed no `revision` leaves a record with none, and this writes one without a day or a text change. The day each record carries stays, and so does the text, so a concept a person confirmed still reads as confirmed. A person's event is never touched.
 
         The new pin is held to what the gates ask of one: a commit is in the history of HEAD and holds the resource, and a digest is that of the file as HEAD holds it. Where the clone still holds the old commit, the source there must equal the source at the new pin, since a source that changed is a `patch` or a `rewrite`, with a day of its own."""
         path = op["path"]
@@ -985,11 +985,11 @@ class Bundle:
         if not rel or SCHEME_RE.match(rel) or rel.startswith(("/", "\\")):
             raise Refused(f"{path}: repin is for a concept whose resource is a file or a folder of the repository; a revision of any other source comes from reading it again, on a patch or a rewrite")
         g = c.fm.get("generated")
-        mine = [e for e in ([g] if isinstance(g, dict) else []) + c.events() if e.get("by") == self.by and e.get("revision") not in (None, "")]
+        mine = [e for e in ([g] if isinstance(g, dict) else []) + c.events() if e.get("by") == self.by]
         if not mine:
-            raise Refused(f"{path}: no record of {self.by} here carries a revision, so there is nothing to repin; a person's event is that person's to change, through ktl-curator")
-        olds = sorted({str(e["revision"]) for e in mine})
-        if olds == [new]:
+            raise Refused(f"{path}: no record of {self.by} here, so there is nothing to pin; a person's event is that person's to change, through ktl-curator")
+        olds = sorted({str(e["revision"]) for e in mine if e.get("revision") not in (None, "")})
+        if all(str(e.get("revision") or "") == new for e in mine):
             raise Refused(f"{path}: the revision is {new} already, so repin changes nothing")
         top = resource_root(self.root / ".lokf")
         if self.git(top, "rev-parse", "--is-inside-work-tree") != "true":
@@ -1275,57 +1275,31 @@ class Bundle:
         return findings
 
     def source_findings(self) -> list:
-        """Rule 16 across the bundle, for the `sources` entries this patch adds or changes: one id names one resource and one excerpt.
+        """Rule 16 within each concept this patch writes: one `sources` id names one resource and at most one excerpt.
 
-        A clash the patch did not make is left to the gate.
+        lokf names a source's node `<concept IRI>#<id>`, so an id is local
+        to its concept, and two concepts may give one id to different
+        sources. A clash the patch did not make is left to the gate.
         """
-        def entries(fm) -> set:
+        def entries(fm) -> list:
             found = fm.get("sources") if isinstance(fm, dict) else None
             found = [found] if isinstance(found, dict) else found if isinstance(found, list) else []
-            return {(str(e["id"]), material(e.get("resource")), e.get("excerpt") if isinstance(e.get("excerpt"), str) else None)
-                    for e in found if isinstance(e, dict) and e.get("id") is not None}
+            return [(str(e["id"]), material(e.get("resource")), e.get("excerpt") if isinstance(e.get("excerpt"), str) else None)
+                    for e in found if isinstance(e, dict) and e.get("id") is not None]
 
-        added = {path: entries(c.fm) - entries(getattr(c, "fm_read", {})) for path, c in self.concepts.items() if c.touched and not c.deleted}
-        added = {path: found for path, found in added.items() if found}
-        if not added:
-            return []
-        uses: dict = {}
-        for path, fm in self.standing().items():
-            for label, resource, excerpt in entries(fm):
-                uses.setdefault(label, []).append((path, resource, excerpt))
         findings = []
-        for path, found in sorted(added.items()):
-            for label, resource, excerpt in sorted(found, key=str):
-                for other, theirs, quoted in sorted(uses.get(label, []), key=str):
-                    if other == path:
-                        continue
-                    if theirs != resource:
-                        findings.append(f"{path}: sources id {label} names {resource} here and {theirs} in {other}; one id names one resource across the bundle, so give this entry an id of its own and use it in the footnote")
-                    elif excerpt is not None and quoted is not None and quoted != excerpt:
-                        findings.append(f"{path}: sources id {label} quotes another passage in {other}; one id is one source node across the bundle, which holds one excerpt, so give this entry an id named after its passage and use it in the footnote")
-                    else:
-                        continue
-                    break
-        return findings
-
-    def standing(self) -> dict:
-        """Each concept's frontmatter as the bundle would hold it after this patch, by path."""
-        standing = {}
-        for file in sorted(self.knowledge.rglob("*.md")):
-            path = file.relative_to(self.knowledge).as_posix()
-            if path in self.concepts or file.name in NOT_CONCEPTS or path == ROOT_MAP or hidden(path):
+        for path, c in sorted(self.concepts.items()):
+            if not c.touched or c.deleted:
                 continue
-            try:
-                split = split_frontmatter(file.read_text(encoding="utf-8"))
-                fm = read_yaml(split[0]) if split else None
-            except (OSError, UnicodeDecodeError, yaml.YAMLError):
-                continue  # a concept this script cannot read is refused when an operation names it
-            if isinstance(fm, dict):
-                standing[path] = fm
-        for path, c in self.concepts.items():
-            if not c.deleted:
-                standing[path] = c.fm
-        return standing
+            now, before = entries(c.fm), set(entries(getattr(c, "fm_read", {})))
+            for label in sorted({entry[0] for entry in now if entry not in before}):
+                resources = list(dict.fromkeys(str(resource) for name, resource, _ in now if name == label))
+                excerpts = list(dict.fromkeys(excerpt for name, _, excerpt in now if name == label and excerpt is not None))
+                if len(resources) > 1:
+                    findings.append(f"{path}: sources id {label} names {resources[0]} and {resources[1]}; one id names one resource in a concept, so give each resource an id of its own and use it in the footnotes")
+                elif len(excerpts) > 1:
+                    findings.append(f"{path}: sources id {label} quotes more than one passage; one id is one source node, which holds one excerpt, so give each other passage an id named after it")
+        return findings
 
     # ---- index, log, feedback -------------------------------------------
     def index_text(self, file: Path, default: str) -> str:
