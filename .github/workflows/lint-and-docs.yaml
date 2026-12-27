@@ -114,7 +114,23 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: '**/*.md'
+      # lychee retries a timeout or a 429, never a failed connection, and on
+      # 2026-12-27 raw.githubusercontent.com answered every file link with
+      # 503 past each retry. A failed first pass waits a minute and checks
+      # every link again; only the second pass fails the job, so a dead link
+      # still does, as knowledge-trust-ladder's validate.yml has it.
       - name: Check links
+        id: links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --no-progress "**/*.md"
+          fail: false
+          jobSummary: false
+      - name: Wait before checking the links again
+        if: steps.links.outputs.exit_code != '0'
+        run: sleep 60
+      - name: Check links again
+        if: steps.links.outputs.exit_code != '0'
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: --no-progress "**/*.md"

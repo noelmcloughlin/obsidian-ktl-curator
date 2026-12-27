@@ -489,7 +489,7 @@ export default class KtlCuratorPlugin extends Plugin {
       // One pass over every bundle before any per-bundle report is built:
       // reliance counting is global, so a concept in bundle A pointing at
       // bundle B's IRI must be able to find B's record (§4).
-      const today = todayIso();
+      const now = nowIso();
       const allRecords: TrustRecord[] = [];
       const recordsByRootNext = new Map<string, TrustRecord[]>();
       const frontmatterByPath = new Map<string, Record<string, unknown>>();
@@ -508,7 +508,7 @@ export default class KtlCuratorPlugin extends Plugin {
             mintId: (p) => (baseIri ? mintExpectedId(toBundlePath(p, root), baseIri) : p),
             knownTypes: this.settings.knownTypes,
           },
-          today,
+          now,
           this.settings.dueSoonDays
         );
         allRecords.push(record);
@@ -696,7 +696,7 @@ export default class KtlCuratorPlugin extends Plugin {
     }));
     const record = buildTrustRecord(
       { path: file.path, bundleRoot: root, frontmatter: fm, headings, mintId: (p) => p, knownTypes: this.settings.knownTypes },
-      todayIso(),
+      nowIso(),
       this.settings.dueSoonDays
     );
     return { label: trustLabel(record), handoff: handoffLabel(record)?.text ?? null };

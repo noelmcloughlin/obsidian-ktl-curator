@@ -47,3 +47,10 @@ remap = [
 [hosts."github.com"]
 concurrency = 2
 request_interval = "250ms"
+
+# raw.githubusercontent.com, where the remap above sends every file link,
+# answered eight links sent at once with 503 on 2026-12-27. Pace it the
+# same way, so a file that is gone still fails with 404.
+[hosts."raw.githubusercontent.com"]
+concurrency = 2
+request_interval = "250ms"
