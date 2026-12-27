@@ -6,6 +6,8 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
 ### Changed
 
 - **A review date that carries a time is past from that instant, as the report script and lokf read it, and one that does not read as a date is past too.** A bare date is that day at 00:00 in UTC, as before.
