@@ -6,10 +6,17 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
 ### Changed
 
+- **A review date that carries a time is past from that instant, as the report script and lokf read it, and one that does not read as a date is past too.** A bare date is that day at 00:00 in UTC, as before.
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.73.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.71.0...v0.73.0), which mends the failing daily sync and brings the new website style.**
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.79.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.73.0...v0.79.0).** No plugin change.
+
+### Fixed
+
+- **The link check runs a second pass a minute after a failed first one and paces the raw GitHub host, so an outage there does not fail the job while a dead link still does.**
 
 ## [1.8.0] - 2026-12-03
 

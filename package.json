@@ -1,6 +1,6 @@
 {
   "name": "@noelmcloughlin/ktl-curator",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "See how far each note has been checked, and record what you decide: a trust report, and a review session that puts each source beside its claim. The curator's assistant for Linked Open Knowledge Format (LOKF), a semantic profile of OKF.",
   "main": "main.js",
   "type": "module",
@@ -37,7 +37,7 @@
     "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.15.0",
     "jiti": "^2.6.1",
-    "js-yaml": "^5.6.0",
+    "js-yaml": "^5.6.1",
     "obsidian": "latest",
     "tsx": "^4.23.16",
     "typescript": "^5.8.3"
