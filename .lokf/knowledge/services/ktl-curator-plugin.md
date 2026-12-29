@@ -13,7 +13,7 @@ hasPart:
   - https://w3id.org/ktl/curator/knowledge/services/in-editor-aids
 generated:
   by: process:ktl-librarian
-  at: "2026-12-07T16:49:08Z"
+  at: "2026-12-29T13:42:07Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -39,4 +39,4 @@ verified:
 - The mtime guard on "Wrong - I corrected it". `recordCardOpened(file)` notes the file's `mtime` when its review card opens. `hasReviewedCard(file)` keeps the verb disabled until the card has been open at least once this session. `hasChangedSinceCardOpened(file)` is true when the `mtime` has changed since. When it has not, the card asks "The note hasn't changed - did you mean Confirm?" before it records the correction.
 - Six commands: Open curator panel, Create curation policy, Record something missing, Review the next concept in the queue, Review the active note, and Look up a LOKF field. A ribbon icon and a status-bar item also open the panel, and the ribbon carries the `ktl-trust-ladder-check` icon that `curator-view.ts` draws.
 - The type vocabulary (added 2026-09-14): `CuratorSettings.knownTypes`, defaulting to the manifest's `KNOWN_LOKF_TYPES`, is handed to every `buildTrustRecord` call and to `policyOverridesFor`'s `parseCurationPolicyTable`. A vocabulary-fit entry's message now reads "not one of the known vocabulary classes".
-- **The settings themselves are not this module's.** `src/settings-model.ts` (import-free, added 2026-09-14) holds the `CuratorSettings` shape, `DEFAULT_SETTINGS` and `mergeSavedSettings`. `mergeSavedSettings` puts saved values over the defaults. It refreshes a `knownTypes` list still at the pre-schema `HARDCODED_LOKF_TYPES` to the manifest's, and preserves an edited one, the same rule as `ktl-registrar`'s. `loadSettings` is one call and an assignment. `main.ts` re-exports the type and the defaults. The rule moved so the smoke test could cover it. That is the boundary this plugin draws generally: logic worth testing leaves `main.ts` rather than being tested through it.
+- **The settings themselves are not this module's.** `src/settings-model.ts` (import-free, added 2026-09-14) holds the `CuratorSettings` shape, `DEFAULT_SETTINGS` and `mergeSavedSettings`. `mergeSavedSettings` puts saved values over the defaults. It refreshes a `knownTypes` list still at the pre-schema `HARDCODED_LOKF_TYPES` to the manifest's, and preserves an edited one, the same rule as `ktl-registrar`'s. `loadSettings` is one call and an assignment. `main.ts` re-exports the type, `mergeSavedSettings`, and the defaults. The rule moved so the smoke test could cover it. That is the boundary this plugin draws generally: logic worth testing leaves `main.ts` rather than being tested through it.
