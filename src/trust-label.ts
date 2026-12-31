@@ -87,3 +87,11 @@ export function handoffLabel(
   }
   return null;
 }
+
+/** Why a concept waits in the queue: its handoff hint. A queued concept with
+ *  no hint is one that only automation has checked. */
+export function queueReason(record: TrustRecord): string {
+  const hint = handoffLabel(record);
+  if (hint) return hint.text;
+  return record.status === "draft" ? "A draft checked by automation only" : "Checked by automation only";
+}

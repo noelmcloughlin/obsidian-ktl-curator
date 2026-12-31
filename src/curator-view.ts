@@ -3,7 +3,7 @@
 import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
 import type KtlCuratorPlugin from "./main";
 import type { TrustRecord } from "./trust";
-import { handoffLabel } from "./trust-label";
+import { queueReason } from "./trust-label";
 
 export const KTL_CURATOR_VIEW_TYPE = "ktl-curator-view";
 
@@ -39,14 +39,6 @@ function labelFor(record: TrustRecord): string {
   }
   if (record.cls === "unknown") bits.push("doesn't fit the vocabulary");
   return bits.join(" · ") || "no label yet";
-}
-
-function whyInQueue(record: TrustRecord): string {
-  if (record.pastReview) return "past its review date";
-  if (record.editedSinceConfirmed) return "edited since a person last confirmed it";
-  if (record.status === "draft" && record.hasOpenQuestions) return record.humanConfirmed ? "reopened, with open questions" : "a draft with open questions";
-  if (record.unchecked) return record.editedSinceChecked ? "edited since automation last checked it" : "nobody has checked it";
-  return "a draft checked by automation only";
 }
 
 interface ReviewState {
@@ -172,7 +164,7 @@ export class KtlCuratorView extends ItemView {
           evt.stopPropagation();
           this.openFile(record.path);
         });
-        card.createDiv({ cls: "ktl-queue-why", text: handoffLabel(record)?.text ?? whyInQueue(record) });
+        card.createDiv({ cls: "ktl-queue-why", text: queueReason(record) });
         card.createDiv({ cls: "ktl-queue-source", text: record.source ? record.source : "no source recorded" });
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");

@@ -57,7 +57,7 @@ import {
   type HeadingLine,
   type HealthCounts,
 } from "../src/trust";
-import { trustLabel, handoffLabel } from "../src/trust-label";
+import { trustLabel, handoffLabel, queueReason } from "../src/trust-label";
 import { detectSuggestContext, withinFrontmatter, kindForKey } from "../src/suggest-context";
 import {
   normalizeVerified,
@@ -1013,6 +1013,20 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
   expect("a confirmed concept names who and when", c?.kind === "confirmed" && c.text === "Confirmed by alice on 2026-01-15", JSON.stringify(c));
   expect("an unchecked concept is for the curator", handoffLabel(base)?.kind === "unchecked", "");
   expect("a retired concept has no handoff", handoffLabel({ ...base, status: "deprecated" }) === null, "");
+});
+
+section("trust-label.ts - why a concept waits in the queue", () => {
+  const reason = (frontmatter: Record<string, unknown>): string =>
+    queueReason(buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY));
+  const checked = { verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }] };
+  const says = (name: string, got: string, want: string) => expect(name, got === want, got);
+  says("one checked by automation only is not called a draft", reason(checked), "Checked by automation only");
+  says("a draft checked by automation only is", reason({ ...checked, status: "draft" }), "A draft checked by automation only");
+  says("any other state shows its handoff hint", reason({ ...checked, stale_after: "2026-03-01" }), "Past its review date");
+
+  const queue = rankQueueAll([...loadFixtureBundle().records, ...loadBundle(CONFORMANCE_DIR, "2030-01-01").records]);
+  const wrong = queue.filter((r) => /draft/i.test(queueReason(r)) && r.status !== "draft").map((r) => r.path);
+  expect("no reason in either bundle's queue calls a concept a draft that is none", queue.length > 0 && wrong.length === 0, wrong.join(", "));
 });
 
 section("suggest-context.ts - frontmatter completion detection", () => {
