@@ -88,6 +88,16 @@ export function handoffLabel(
   return null;
 }
 
+/** The tooltip of a concept's badge: its label's sentence, then its handoff
+ *  hint. Where both say that the concept is confirmed, or unchecked, the hint
+ *  says more and stands alone. */
+export function badgeTooltip(record: TrustRecord): string {
+  const label = trustLabel(record);
+  const hint = handoffLabel(record);
+  if (!hint) return label.long;
+  return hint.kind === label.tone ? hint.text : `${label.long} · ${hint.text}`;
+}
+
 /** Why a concept waits in the queue: its handoff hint. A queued concept with
  *  no hint is one that only automation has checked. */
 export function queueReason(record: TrustRecord): string {

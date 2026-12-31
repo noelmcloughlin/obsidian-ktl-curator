@@ -57,7 +57,7 @@ import {
   KTL_CURATOR_ICON_SVG,
   KTL_CURATOR_VIEW_TYPE,
 } from "./curator-view";
-import { trustLabel, handoffLabel, type TrustLabel } from "./trust-label";
+import { trustLabel, badgeTooltip, type TrustLabel } from "./trust-label";
 import { lokfTrustMarkerExtension } from "./inline";
 import { KtlCuratorSuggest, type SuggestVocabulary } from "./suggest";
 import { FieldReferenceModal } from "./field-modal";
@@ -683,12 +683,12 @@ export default class KtlCuratorPlugin extends Plugin {
     return this.settings.trustMarker;
   }
 
-  /** The trust tier and handoff hint for a note, derived live from the editor's
-   *  current text so the marker is accurate as you type, or null when it is not
-   *  a concept in a configured bundle. Headings come from the metadata cache
-   *  (stable while frontmatter is edited); the id is irrelevant to the tier and
-   *  handoff, so it isn't minted. */
-  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; handoff: string | null } | null {
+  /** The trust tier and the tooltip of a note's badge, derived live from the
+   *  editor's current text so the marker is accurate as you type, or null when
+   *  it is not a concept in a configured bundle. Headings come from the
+   *  metadata cache (stable while frontmatter is edited); the id is irrelevant
+   *  to both, so it isn't minted. */
+  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; tooltip: string } | null {
     const root = this.resolveRoot(file.path);
     if (root === null || file.extension !== "md" || isReserved(toBundlePath(file.path, root)) !== null) return null;
     const { hasFm, raw } = splitFrontmatter(doc);
@@ -710,7 +710,7 @@ export default class KtlCuratorPlugin extends Plugin {
       nowIso(),
       this.settings.dueSoonDays
     );
-    return { label: trustLabel(record), handoff: handoffLabel(record)?.text ?? null };
+    return { label: trustLabel(record), tooltip: badgeTooltip(record) };
   }
 
   // ---- SuggestHost: value completions inside frontmatter (D) ----

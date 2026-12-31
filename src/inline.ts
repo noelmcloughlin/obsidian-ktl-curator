@@ -14,29 +14,28 @@ import type { TrustLabel } from "./trust-label";
 /** The narrow slice of the plugin the editor extension needs. */
 export interface TrustMarkerHost {
   trustMarkerEnabled(): boolean;
-  /** The trust tier and handoff hint for the note in this editor, derived from
+  /** The trust tier and the badge's tooltip for the note in this editor, from
    *  its current text, or null when it is not a concept in a configured bundle
    *  (nothing to mark). */
-  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; handoff: string | null } | null;
+  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; tooltip: string } | null;
 }
 
 class TrustMarkerWidget extends WidgetType {
   constructor(
     private readonly label: TrustLabel,
-    private readonly handoff: string | null
+    private readonly tooltip: string
   ) {
     super();
   }
 
   eq(other: TrustMarkerWidget): boolean {
-    return other.label.tone === this.label.tone && other.label.short === this.label.short && other.handoff === this.handoff;
+    return other.label.tone === this.label.tone && other.label.short === this.label.short && other.tooltip === this.tooltip;
   }
 
   toDOM(): HTMLElement {
     const el = createSpan({ cls: `ktl-trust-marker ktl-trust-${this.label.tone}`, text: this.label.short });
-    const tip = this.handoff ? `${this.label.long} · ${this.handoff}` : this.label.long;
-    el.setAttribute("aria-label", tip);
-    el.setAttribute("title", tip);
+    el.setAttribute("aria-label", this.tooltip);
+    el.setAttribute("title", this.tooltip);
     return el;
   }
 
@@ -73,7 +72,7 @@ export function lokfTrustMarkerExtension(host: TrustMarkerHost) {
         // end of that fence.
         const first = view.state.doc.line(1);
         if (first.text.trim() !== "---") return Decoration.none;
-        const widget = Decoration.widget({ widget: new TrustMarkerWidget(marker.label, marker.handoff), side: 1 });
+        const widget = Decoration.widget({ widget: new TrustMarkerWidget(marker.label, marker.tooltip), side: 1 });
         return Decoration.set([widget.range(first.to)]);
       }
     },

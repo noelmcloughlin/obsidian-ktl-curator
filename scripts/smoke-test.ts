@@ -58,7 +58,7 @@ import {
   type HeadingLine,
   type HealthCounts,
 } from "../src/trust";
-import { trustLabel, handoffLabel, queueReason } from "../src/trust-label";
+import { trustLabel, handoffLabel, badgeTooltip, queueReason } from "../src/trust-label";
 import { detectSuggestContext, withinFrontmatter, kindForKey } from "../src/suggest-context";
 import {
   normalizeVerified,
@@ -1035,6 +1035,22 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
   expect("a confirmed concept names who and when", c?.kind === "confirmed" && c.text === "Confirmed by alice on 2026-01-15", JSON.stringify(c));
   expect("an unchecked concept is for the curator", handoffLabel(base)?.kind === "unchecked", "");
   expect("a retired concept has no handoff", handoffLabel({ ...base, status: "deprecated" }) === null, "");
+});
+
+section("trust-label.ts - the badge's tooltip", () => {
+  const says = (name: string, frontmatter: Record<string, unknown>, want: string) => {
+    const got = badgeTooltip(buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY));
+    expect(name, got === want, got);
+  };
+  const checked = { verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }] };
+  const confirmed = { verified: [{ by: "human:ada", at: "2026-02-01" }] };
+  says("a confirmed concept: who and when", confirmed, "Confirmed by ada on 2026-02-01");
+  says("an unchecked concept: once", {}, "Not yet checked - for the curator");
+  says("one edited since automation's check: once", { ...checked, generated: { by: "process:ktl-librarian", at: "2026-03-01" } }, "Edited since automation last checked it - for the curator");
+  says("a draft nobody checked: both", { status: "draft" }, "Draft - not yet curated · Not yet checked - for the curator");
+  says("a confirmed concept past its review date: both", { ...confirmed, stale_after: "2026-03-01" }, "Confirmed by a person · Past its review date");
+  says("a concept with no hint: the label alone", checked, "Checked by automation only");
+  says("a retired concept: the label alone", { ...confirmed, status: "deprecated" }, "Retired (deprecated)");
 });
 
 section("trust-label.ts - why a concept waits in the queue", () => {
