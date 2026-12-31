@@ -1395,6 +1395,7 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     if (r.status === "draft") out.push(r.humanConfirmed ? "reopened" : "draft");
     if (r.pastReview) out.push("past-review");
     if (r.dueSoon) out.push("due-soon");
+    if (r.invalidStatus) out.push("other-status");
     return out.sort();
   };
   expect("every concept of the fixture is read", records.length === Object.keys(expected.labels).length, `${records.length} records`);
