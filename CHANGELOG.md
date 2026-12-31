@@ -14,6 +14,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 - **An older `timestamp` is the time of the last edit only on a concept with no `generated`, as the report script and lokf read it.**
 - **A check counts only when its time reads, and none counts beside a `generated` or `revised` whose time does not.** Such a concept reads *nobody has checked this yet*.
+- **A check counts only when its `by` names an actor, so `human:` with no id no longer reads as a person.**
 
 ## [1.8.1] - 2026-12-27
 

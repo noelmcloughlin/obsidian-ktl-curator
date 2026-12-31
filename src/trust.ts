@@ -21,7 +21,7 @@ export interface TrustRecord {
   cls: ConceptClass;
   invalidStatus: boolean; // status present and not draft|stable|deprecated
   status: ConceptStatus;
-  humanConfirmed: boolean; // any verified[].by starts with "human:"
+  humanConfirmed: boolean; // a verified event that counts is by human:<id>
   automationOnly: boolean; // verified holds events, none by a human: actor
   unchecked: boolean; // no verified event that counts, or an edit whose time does not read
   /** The latest human verification's actor (raw, e.g. "human:alice") and date
@@ -107,14 +107,19 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** An actor as OKF section 7 writes one and lokf reads it: `<scheme>:<id>`, or
+ *  `<producer>/<version>` for a tool, with no space in either. */
+const ACTOR_RE = /^(?:[^\s:/]+:\S+|[^\s/]+\/[^\s/]+)$/;
+
 /** The `verified` events that count, per trust-fields.md's parsing notes: each
- *  has a `by` and an `at` that reads as a time, kept as an instant in UTC. A
- *  bare `verified` mapping (`verified: { by, at }`) is a one-element list. */
+ *  has a `by` that names an actor and an `at` that reads as a time, kept as an
+ *  instant in UTC. A bare `verified` mapping (`verified: { by, at }`) is a
+ *  one-element list. */
 function normalizeVerifiedList(raw: unknown): VerifiedEvent[] {
   const asEvent = (v: unknown): VerifiedEvent | null => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
     const obj = v as Record<string, unknown>;
-    const by = typeof obj["by"] === "string" ? obj["by"] : null;
+    const by = typeof obj["by"] === "string" && ACTOR_RE.test(obj["by"]) ? obj["by"] : null;
     const at = normalizeInstant(obj["at"]);
     return by && at ? { by, at } : null;
   };

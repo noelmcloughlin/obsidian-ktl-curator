@@ -8,9 +8,9 @@ Every label is arithmetic over frontmatter, computed afresh on each refresh and 
 
 | Label | Rule |
 |---|---|
-| Confirmed by a person | any `verified[].by` starts with `human:`, and the concept is not edited since |
-| Checked by automation only | `verified` holds events, none by a `human:` actor |
-| Nobody has checked this yet | no `verified` event that counts. One counts when it has a `by` and an `at` that reads as a time, such as `2026-09-08` or `2026-09-08T14:00:00Z`. None counts beside a `generated` or `revised` without such an `at` |
+| Confirmed by a person | a `verified` event by a person, `human:<id>`, and the concept is not edited since |
+| Checked by automation only | `verified` events, none by a person |
+| Nobody has checked this yet | no `verified` event that counts |
 | Still a draft | `status: draft`, and no `human:` `verified` event |
 | Reopened | `status: draft` on a concept a person confirmed; a send-back or a question set it. The confirmation still counts, so the rung stays |
 | Retired | `status: deprecated`. Counted once, then excluded from every other label and the queue. Names its successor from `isReplacedBy` |
@@ -18,6 +18,8 @@ Every label is arithmetic over frontmatter, computed afresh on each refresh and 
 | Past its review date / due soon | `stale_after` against the time now; a bare date is that day at 00:00 UTC |
 | *N* other concepts rely on this | concepts whose typed relations target this concept's `id`, across every configured bundle; each relying concept counts once, and a retired concept counts for none and is counted for none |
 | Doesn't fit the known vocabulary | `type` outside the classes listed under *Settings → Type vocabulary*: the pinned LOKF schema's, plus a domain vocabulary's where a bundle has one. Cosmetic; it never moves a concept into the queue |
+
+A `verified` event counts when its `by` names an actor, such as `human:ada` or `process:ktl-librarian`, and its `at` reads as a time, such as `2026-09-08` or `2026-09-08T14:00:00Z`. None counts beside a `generated` or `revised` without such an `at`.
 
 Confirmed by a person, edited since confirmed, checked by automation only, nobody has checked and retired partition the bundle: every concept is counted under exactly one, so the five add up to the total. The other labels overlap them. The rules, with every parsing edge case, are in `references/trust-fields.md` in the `ktl-curator` skill: a bare `verified` mapping, an exact `## Open questions` heading versus a passing mention in prose, cross-bundle relation targets. This plugin implements that document and does not relax or restate it.
 

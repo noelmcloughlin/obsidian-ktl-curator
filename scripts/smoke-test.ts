@@ -447,6 +447,30 @@ section("trust.ts - the older timestamp, and times that do not read", () => {
   expect("both wait in the queue", rankQueue([undated, byProcess], 5).length === 2, "");
 });
 
+section("trust.ts - a check counts only when its by names an actor", () => {
+  // trust-fields.md, parsing notes: "An actor is <scheme>:<id> or <producer>/<version>, the whole value".
+  const cases: [unknown, "a person" | "automation" | "nobody"][] = [
+    ["human:ada", "a person"],
+    ["process:ktl-librarian", "automation"],
+    ["team:data", "automation"],
+    ["ktl/0.80.0", "automation"],
+    ["human:", "nobody"],
+    ["human: ada", "nobody"],
+    ["human:ada lovelace", "nobody"],
+    ["ada", "nobody"],
+    ["", "nobody"],
+    [7, "nobody"],
+  ];
+  for (const [by, want] of cases) {
+    const r = buildTrustRecord(
+      { path: "knowledge/services/a.md", bundleRoot: "knowledge", frontmatter: { verified: [{ by, at: "2026-01-15T05:00:00Z" }] }, headings: [], mintId: () => "x" },
+      TODAY
+    );
+    const got = r.humanConfirmed ? "a person" : r.automationOnly ? "automation" : "nobody";
+    expect(`by ${JSON.stringify(by)} reads as ${want}`, got === want && r.unchecked === (want === "nobody"), `got ${got}`);
+  }
+});
+
 section("trust.ts - a verified key with no events reads as unchecked", () => {
   // knowledge-report.sh and KTL's trust-fields.md count events, not the key.
   const build = (frontmatter: Record<string, unknown>): TrustRecord =>
