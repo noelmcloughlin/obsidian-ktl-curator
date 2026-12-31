@@ -86,6 +86,8 @@ export interface BundleReport {
   vocabularyIssues: { path: string; message: string }[];
   /** The Markdown files that are no concepts, which no count above holds. */
   notConcepts: string[];
+  /** The files whose frontmatter does not parse, which no count holds either. */
+  unreadable: string[];
   scanned: number;
   ioIssues: string[]; // misconfigured-root findings (§5.1)
   /** null = the feedback file isn't reachable from this vault (§10). */
@@ -99,6 +101,14 @@ export interface SourceResolution {
   displayPath: string;
   /** A `#fragment` / `:line` suffix, shown as a hint but stripped for opening. */
   hint: string | null;
+}
+
+/** What the scan reads of one Markdown file. */
+interface ParsedNote {
+  fm: Record<string, unknown>;
+  headings: HeadingLine[];
+  /** The file has a frontmatter block that does not parse. */
+  unreadable: boolean;
 }
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -436,13 +446,16 @@ export default class KtlCuratorPlugin extends Plugin {
   /**
    * Frontmatter and headings for one concept, from `metadataCache` alone -
    * the whole point of §5.1's zero-read scan. Returns null when the cache has
-   * no entry for the file yet (freshly created, or not indexed), which the
-   * caller fills in with a real read.
+   * no entry for the file yet (freshly created, or not indexed), or names a
+   * frontmatter block and holds nothing of it. The caller fills both in with a
+   * real read.
    */
-  private cachedConcept(file: TFile): { fm: Record<string, unknown>; headings: HeadingLine[] } | null {
+  private cachedConcept(file: TFile): ParsedNote | null {
     const cache = this.app.metadataCache.getFileCache(file);
     if (!cache) return null;
+    if (!cache.frontmatter && cache.sections?.[0]?.type === "yaml") return null;
     return {
+      unreadable: false,
       fm: cache.frontmatter ?? {},
       headings: (cache.headings ?? []).map((h) => ({ level: h.level, heading: h.heading })),
     };
@@ -451,16 +464,17 @@ export default class KtlCuratorPlugin extends Plugin {
   /** The cache-miss fallback: read and parse the file the way the cache would
    *  have. Headings are matched the same way `trust.ts` requires - a line that
    *  *is* the heading, never a mention of one in prose. */
-  private async readConcept(file: TFile): Promise<{ fm: Record<string, unknown>; headings: HeadingLine[] }> {
+  private async readConcept(file: TFile): Promise<ParsedNote> {
     const content = await this.app.vault.cachedRead(file);
     const { hasFm, raw, body } = splitFrontmatter(content);
     let fm: Record<string, unknown> = {};
+    let unreadable = false;
     if (hasFm) {
       try {
         const parsed: unknown = parseYaml(raw);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) fm = parsed as Record<string, unknown>;
       } catch {
-        fm = {};
+        unreadable = true;
       }
     }
     const headings: HeadingLine[] = [];
@@ -468,7 +482,7 @@ export default class KtlCuratorPlugin extends Plugin {
       const m = line.match(/^(#{1,6})\s+(.*\S)\s*$/);
       if (m) headings.push({ level: m[1]!.length, heading: m[2]! });
     }
-    return { fm, headings };
+    return { fm, headings, unreadable };
   }
 
   async refreshAllReports(): Promise<void> {
@@ -498,11 +512,12 @@ export default class KtlCuratorPlugin extends Plugin {
       const frontmatterByPath = new Map<string, Record<string, unknown>>();
       const vocabularyByRoot = new Map<string, { path: string; message: string }[]>();
       const notConceptsByRoot = new Map<string, string[]>();
+      const unreadableByRoot = new Map<string, string[]>();
       const cacheMisses: { file: TFile; root: string }[] = [];
 
-      const addRecord = (file: TFile, root: string, parsed: { fm: Record<string, unknown>; headings: HeadingLine[] }) => {
+      const addRecord = (file: TFile, root: string, parsed: ParsedNote) => {
         if (conceptType(parsed.fm) === null) {
-          notConceptsByRoot.get(root)!.push(file.path);
+          (parsed.unreadable ? unreadableByRoot : notConceptsByRoot).get(root)!.push(file.path);
           return;
         }
         const baseIri = baseIriByRoot.get(root) ?? null;
@@ -534,6 +549,7 @@ export default class KtlCuratorPlugin extends Plugin {
         recordsByRootNext.set(root, []);
         vocabularyByRoot.set(root, []);
         notConceptsByRoot.set(root, []);
+        unreadableByRoot.set(root, []);
         for (const file of filesByRoot.get(root) ?? []) {
           const cached = this.cachedConcept(file);
           if (cached) addRecord(file, root, cached);
@@ -588,6 +604,7 @@ export default class KtlCuratorPlugin extends Plugin {
           openQuestions,
           vocabularyIssues: vocabularyByRoot.get(root) ?? [],
           notConcepts: (notConceptsByRoot.get(root) ?? []).sort(),
+          unreadable: (unreadableByRoot.get(root) ?? []).sort(),
           scanned: records.length,
           ioIssues: this.ioIssuesFor(root),
           feedbackCount: await this.countFeedbackEntries(),

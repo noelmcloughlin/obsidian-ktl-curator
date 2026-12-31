@@ -52,7 +52,8 @@ export class KtlCuratorView extends ItemView {
   private reviewing: ReviewState | null = null;
   private bundleSelectorRoot: string | null = null;
   private openQuestionsCollapsed = false;
-  private notConceptsOpen = false;
+  /** The file lists that stand open, by their text. */
+  private openLists = new Set<string>();
 
   constructor(leaf: WorkspaceLeaf, plugin: KtlCuratorPlugin) {
     super(leaf);
@@ -229,26 +230,35 @@ export class KtlCuratorView extends ItemView {
       );
     }
 
-    // Files that are no concepts, in the report script's words, so that a
-    // concept that lost its `type` still shows somewhere.
-    if (report.notConcepts.length > 0) {
-      const box = c.createEl("details", { cls: "ktl-not-concepts" });
-      box.open = this.notConceptsOpen;
-      const summary = box.createEl("summary", { cls: "ktl-collapsible", text: `Markdown files with no type, which are not concepts: ${report.notConcepts.length}` });
-      // The click comes before the list opens or closes. The `toggle` event
-      // comes too late when a refresh redraws the panel in between.
-      summary.addEventListener("click", () => (this.notConceptsOpen = !box.open));
-      for (const path of report.notConcepts) {
-        const row = box.createDiv({ cls: "ktl-oq-row", text: toBundlePath(path, report.root) });
-        row.addEventListener("click", () => this.openFile(path));
-      }
-    }
+    // The files no count holds. The second line is in the report script's words,
+    // so that a concept that lost its `type` still shows somewhere.
+    this.renderFileList(c, report.root, "Markdown files whose frontmatter cannot be read", report.unreadable);
+    this.renderFileList(c, report.root, "Markdown files with no type, which are not concepts", report.notConcepts);
 
     // What is still waiting behind the queue - not "every note not shown".
     c.createDiv({
       cls: "ktl-remaining",
       text: `${report.queueRemaining} more not yet checked. Run again anytime - every confirmation counts.`,
     });
+  }
+
+  /** A line with a count, which opens into the files it counts. None for an
+   *  empty list. */
+  private renderFileList(c: HTMLElement, root: string, text: string, paths: string[]) {
+    if (paths.length === 0) return;
+    const box = c.createEl("details", { cls: "ktl-file-list" });
+    box.open = this.openLists.has(text);
+    const summary = box.createEl("summary", { cls: "ktl-collapsible", text: `${text}: ${paths.length}` });
+    // The click comes before the list opens or closes. The `toggle` event
+    // comes too late when a refresh redraws the panel in between.
+    summary.addEventListener("click", () => {
+      if (box.open) this.openLists.delete(text);
+      else this.openLists.add(text);
+    });
+    for (const path of paths) {
+      const row = box.createDiv({ cls: "ktl-oq-row", text: toBundlePath(path, root) });
+      row.addEventListener("click", () => this.openFile(path));
+    }
   }
 
   private startReview(path: string, root: string) {

@@ -38,7 +38,7 @@ With nothing configured, the vault decides:
 2. Otherwise a top-level `knowledge_bundle/` folder with its own `index.md` is the bundle, and notes outside it are left alone.
 3. Otherwise there is **no bundle**. The plugin shows no report and no queue, writes nothing, and says why in the panel.
 
-Inside a bundle, a note without trust fields is simply *nobody has checked this yet*. A note with no `type`, or with no frontmatter at all, is not a concept and is not counted.
+Inside a bundle, a note without trust fields is simply *nobody has checked this yet*. A note with no `type`, with no frontmatter at all, or with frontmatter that cannot be read, is not a concept and is not counted.
 
 Two settings widen that under *Settings → Scope*:
 
