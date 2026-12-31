@@ -9,8 +9,8 @@ Every label is arithmetic over frontmatter, computed afresh on each refresh and 
 | Label | Rule |
 |---|---|
 | Confirmed by a person | a `verified` event by a person, `human:<id>`, and the concept is not edited since |
-| Checked by automation only | `verified` events, none by a person |
-| Nobody has checked this yet | no `verified` event that counts |
+| Checked by automation only | a `verified` event not older than the last edit, and none by a person |
+| Nobody has checked this yet | neither of those. It reads *edited since automation last checked it* when automation checked an earlier text |
 | Still a draft | `status: draft`, and no `human:` `verified` event |
 | Reopened | `status: draft` on a concept a person confirmed; a send-back or a question set it. The confirmation still counts, so the rung stays |
 | Retired | `status: deprecated`. Counted once, then excluded from every other label and the queue. Names its successor from `isReplacedBy` |

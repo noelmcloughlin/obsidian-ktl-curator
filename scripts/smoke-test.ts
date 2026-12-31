@@ -471,6 +471,36 @@ section("trust.ts - a check counts only when its by names an actor", () => {
   }
 });
 
+section("trust.ts - automation's check counts only while it is not older than the last edit", () => {
+  // trust-fields.md: "Checked by automation only" and "Nobody has checked this yet".
+  const bot = (at: string) => ({ by: "process:ktl-librarian", at });
+  const [before, edit, after] = ["2026-01-09T05:00:00Z", "2026-01-10T05:00:00Z", "2026-01-11T05:00:00Z"] as const;
+  const build = (frontmatter: Record<string, unknown>): TrustRecord =>
+    buildTrustRecord({ path: "knowledge/services/a.md", bundleRoot: "knowledge", frontmatter, headings: [], mintId: () => "x" }, TODAY);
+  const reads = (name: string, want: "automation" | "edited since automation" | "nobody" | "edited since a person", frontmatter: Record<string, unknown>): void => {
+    const r = build(frontmatter);
+    const got = r.humanConfirmed ? (r.editedSinceConfirmed ? "edited since a person" : "a person") : r.automationOnly ? "automation" : r.editedSinceChecked ? "edited since automation" : "nobody";
+    expect(name, got === want && r.unchecked === (want === "edited since automation" || want === "nobody"), `got ${got}`);
+  };
+
+  reads("a check older than the edit is of an earlier text", "edited since automation", { generated: bot(edit), verified: [bot(before)] });
+  reads("a check at the instant of the edit counts", "automation", { generated: bot(edit), verified: [bot(edit)] });
+  reads("a later check beside an older one counts", "automation", { generated: bot(edit), verified: [bot(before), bot(after)] });
+  reads("a later revised.at ends the check too", "edited since automation", { generated: bot(before), revised: bot(after), verified: [bot(edit)] });
+  reads("so does an older timestamp with no generated", "edited since automation", { timestamp: edit, verified: [bot(before)] });
+  reads("with no edit recorded, every check counts", "automation", { verified: [bot(before)] });
+  reads("with no check at all, there was none to end", "nobody", { generated: bot(edit) });
+  reads("a person's older check keeps its own label beside automation's later one", "edited since a person", { generated: bot(edit), verified: [{ by: "human:ada", at: before }, bot(after)] });
+
+  const ended = build({ generated: bot(edit), verified: [bot(before)] });
+  const current = build({ generated: bot(edit), verified: [bot(after)] });
+  const health = computeHealth([current, ended]);
+  expect("it is counted as unchecked, not as automation only", health.unchecked === 1 && health.automationOnly === 1, JSON.stringify(health));
+  expect("it comes before a concept automation checked as it stands", rankQueue([current, ended], 5)[0] === ended, "");
+  expect("the tier says what became of the check", trustLabel(ended).tone === "unchecked" && trustLabel(ended).long === "Edited since automation last checked it", trustLabel(ended).long);
+  expect("so does the handoff hint", handoffLabel(ended)?.text === "Edited since automation last checked it - for the curator", String(handoffLabel(ended)?.text));
+});
+
 section("trust.ts - a verified key with no events reads as unchecked", () => {
   // knowledge-report.sh and KTL's trust-fields.md count events, not the key.
   const build = (frontmatter: Record<string, unknown>): TrustRecord =>
@@ -928,7 +958,7 @@ section("edits.ts - repeated send-back hint", () => {
 // ---- trust-label.ts ----
 
 section("trust-label.ts - the shared trust-tier vocabulary", () => {
-  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel(r);
+  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel({ editedSinceChecked: false, ...r });
   expect("a human-confirmed stable concept reads Confirmed", label({ status: "stable", humanConfirmed: true, automationOnly: false }).tone === "confirmed", "");
   expect("verified by automation only reads Automation", label({ status: "stable", humanConfirmed: false, automationOnly: true }).tone === "automation", "");
   expect("no verified key reads Unchecked", label({ status: "stable", humanConfirmed: false, automationOnly: false }).tone === "unchecked", "");
@@ -971,6 +1001,7 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
     confirmedBy: null,
     confirmedAt: null,
     unchecked: true,
+    editedSinceChecked: false,
   };
   expect("open questions take priority - for the curator", handoffLabel({ ...base, hasOpenQuestions: true })?.kind === "open-questions", "");
   const reopened = handoffLabel({ ...base, status: "draft", hasOpenQuestions: true, unchecked: false, humanConfirmed: true, confirmedBy: "human:alice", confirmedAt: "2026-01-15" });

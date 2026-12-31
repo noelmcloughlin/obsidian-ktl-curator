@@ -22,8 +22,9 @@ export interface TrustRecord {
   invalidStatus: boolean; // status present and not draft|stable|deprecated
   status: ConceptStatus;
   humanConfirmed: boolean; // a verified event that counts is by human:<id>
-  automationOnly: boolean; // verified holds events, none by a human: actor
-  unchecked: boolean; // no verified event that counts, or an edit whose time does not read
+  automationOnly: boolean; // one is not older than the last edit, and none is a person's
+  unchecked: boolean; // neither, or an edit whose time does not read
+  editedSinceChecked: boolean; // unchecked, though automation checked an earlier text
   /** The latest human verification's actor (raw, e.g. "human:alice") and date
    *  (YYYY-MM-DD), for the handoff hint "Confirmed by <id> on <date>". */
   confirmedBy: string | null;
@@ -211,8 +212,12 @@ export function buildTrustRecord(
   const events = undatedEdit ? [] : normalizeVerifiedList(fm["verified"]);
   const humanEvents = events.filter((e) => e.by.startsWith("human:"));
   const humanConfirmed = humanEvents.length > 0;
-  const automationOnly = events.length > 0 && !humanConfirmed;
-  const unchecked = events.length === 0;
+  // Automation's check counts only while it is not older than the last edit. A
+  // person's older one keeps a label of its own, `editedSinceConfirmed`.
+  const checked = events.some((e) => lastEditAt === null || e.at >= lastEditAt);
+  const automationOnly = !humanConfirmed && checked;
+  const unchecked = !humanConfirmed && !checked;
+  const editedSinceChecked = unchecked && events.length > 0;
 
   let editedSinceConfirmed: boolean | null = null;
   if (lastEditAt) {
@@ -279,6 +284,7 @@ export function buildTrustRecord(
     humanConfirmed,
     automationOnly,
     unchecked,
+    editedSinceChecked,
     confirmedBy,
     confirmedAt,
     generatedBy,

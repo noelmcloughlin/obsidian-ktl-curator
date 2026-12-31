@@ -23,7 +23,7 @@ export interface TrustLabel {
  *  person has, a question or a send-back that sets `status: draft` reopens it,
  *  which the handoff hint says, and the rung the confirmation earned stays. */
 export function trustLabel(
-  record: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">
+  record: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly" | "editedSinceChecked">
 ): TrustLabel {
   if (record.status === "deprecated") {
     return { tone: "retired", short: "Retired", long: "Retired (deprecated)", icon: "archive" };
@@ -37,7 +37,8 @@ export function trustLabel(
   if (record.automationOnly) {
     return { tone: "automation", short: "Automation", long: "Checked by automation only", icon: "bot" };
   }
-  return { tone: "unchecked", short: "Unchecked", long: "Nobody has checked this yet", icon: "help-circle" };
+  const long = record.editedSinceChecked ? "Edited since automation last checked it" : "Nobody has checked this yet";
+  return { tone: "unchecked", short: "Unchecked", long, icon: "help-circle" };
 }
 
 export type HandoffKind = "open-questions" | "edited-since" | "past-review" | "drafted" | "confirmed" | "unchecked";
@@ -63,6 +64,7 @@ export function handoffLabel(
     | "confirmedBy"
     | "confirmedAt"
     | "unchecked"
+    | "editedSinceChecked"
   >
 ): HandoffHint | null {
   if (record.status === "deprecated") return null;
@@ -79,6 +81,9 @@ export function handoffLabel(
     const who = record.confirmedBy.replace(/^human:/, "");
     return { kind: "confirmed", text: record.confirmedAt ? `Confirmed by ${who} on ${record.confirmedAt}` : `Confirmed by ${who}` };
   }
-  if (record.unchecked) return { kind: "unchecked", text: "Not yet checked - for the curator" };
+  if (record.unchecked) {
+    const what = record.editedSinceChecked ? "Edited since automation last checked it" : "Not yet checked";
+    return { kind: "unchecked", text: `${what} - for the curator` };
+  }
   return null;
 }
