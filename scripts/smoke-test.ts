@@ -397,10 +397,54 @@ section("trust.ts - the last edit is the later of generated.at and revised.at", 
   expect("a revised.at before the confirmation is not", revisedEarlier.editedSinceConfirmed === false, JSON.stringify(revisedEarlier.editedSinceConfirmed));
   const sameDay = build({ generated: { ...generated, at: "2026-01-15T14:00:00Z" }, verified: [{ by: "human:ada", at: "2026-01-15T10:00:00Z" }] });
   expect("two times are compared whole, never by day", sameDay.editedSinceConfirmed === true, "");
-  expect("generatedAt stays the tie-break time", revisedLater.generatedAt === "2026-01-01T05:00:00Z", String(revisedLater.generatedAt));
+  expect("generatedAt stays the tie-break time", revisedLater.generatedAt === "2026-01-01T05:00:00.000Z", String(revisedLater.generatedAt));
   const reopened = build({ generated, verified, status: "draft" });
   const reopenedHealth = computeHealth([reopened]);
   expect("a draft a person confirmed is reopened, not a draft", reopenedHealth.reopened === 1 && reopenedHealth.drafts === 0 && reopenedHealth.humanConfirmed === 1, JSON.stringify(reopenedHealth));
+});
+
+section("trust.ts - the older timestamp, and times that do not read", () => {
+  // trust-fields.md, parsing notes: "Missing generated" and "Only a current event sets the rung".
+  const build = (frontmatter: Record<string, unknown>): TrustRecord =>
+    buildTrustRecord(
+      { path: "knowledge/services/t.md", bundleRoot: "knowledge", frontmatter: { verified: [{ by: "human:ada", at: "2026-01-15T05:00:00Z" }], ...frontmatter }, headings: [], mintId: () => "x" },
+      TODAY
+    );
+  const reads = (name: string, want: "confirmed" | "edited since" | "nobody checked", frontmatter: Record<string, unknown>): void => {
+    const r = build(frontmatter);
+    const got = r.unchecked ? "nobody checked" : r.editedSinceConfirmed === true ? "edited since" : "confirmed";
+    expect(name, got === want, `got ${got}`);
+  };
+  const by = "process:ktl-librarian";
+  const before = "2026-01-01T05:00:00Z";
+  const after = "2026-02-01T05:00:00Z";
+
+  reads("no generated, a timestamp after the confirmation is an edit since", "edited since", { timestamp: after });
+  reads("no generated, a timestamp before the confirmation is not", "confirmed", { timestamp: before });
+  reads("a timestamp the parser made a Date reads the same", "edited since", { timestamp: new Date(after) });
+  reads("a generated that is no mapping records nothing, so the timestamp is read", "edited since", { generated: [], timestamp: after });
+  reads("a generated that is a plain date records nothing either", "confirmed", { generated: new Date(after) });
+  reads("a timestamp that does not read counts as absent", "confirmed", { timestamp: "soon" });
+  reads("an offset is converted to UTC before the two are compared", "confirmed", { timestamp: "2026-01-15T06:00:00+02:00" });
+  reads("a bare date is its day at 00:00 UTC on both sides", "confirmed", { timestamp: "2026-01-15", verified: [{ by: "human:ada", at: "2026-01-15" }] });
+  reads("beside a dated generated, a later timestamp is not read", "confirmed", { generated: { by, at: before }, timestamp: after });
+
+  reads("beside a generated with no time, a later timestamp is not read and no check counts", "nobody checked", { generated: { by }, timestamp: after });
+  reads("an earlier timestamp does not make the check count", "nobody checked", { generated: { by }, timestamp: before });
+  reads("a generated.at that does not read lets no check count", "nobody checked", { generated: { by, at: "soon" } });
+  reads("a revised with no time lets no check count", "nobody checked", { generated: { by, at: before }, revised: { by } });
+  reads("a revised that is a list lets no check count, beside a timestamp that does not read", "nobody checked", { timestamp: "soon", revised: [{ by, at: before }] });
+  for (const revised of [null, "", []]) reads(`an empty revised (${JSON.stringify(revised)}) records no edit`, "confirmed", { generated: { by, at: before }, revised });
+  reads("a check with no time zone does not read, so it does not count", "nobody checked", { timestamp: "2026-02-01T05:00:00", verified: [{ by: "human:ada", at: "2026-01-15T05:00:00" }] });
+  reads("a check with no time does not count", "nobody checked", { generated: { by, at: before }, verified: [{ by: "human:ada" }] });
+
+  const undated = build({ generated: { by }, timestamp: after });
+  expect("a check that does not count names nobody", undated.confirmedBy === null && undated.confirmedAt === null, JSON.stringify([undated.confirmedBy, undated.confirmedAt]));
+  const byProcess = build({ generated: { by }, verified: [{ by: "process:ci", at: after }] });
+  expect("automation's check does not count either", byProcess.unchecked && !byProcess.automationOnly, JSON.stringify(byProcess));
+  const health = computeHealth([undated, byProcess]);
+  expect("both are counted once, as unchecked", health.unchecked === 2 && health.humanConfirmed + health.editedSinceConfirmed + health.automationOnly === 0, JSON.stringify(health));
+  expect("both wait in the queue", rankQueue([undated, byProcess], 5).length === 2, "");
 });
 
 section("trust.ts - a verified key with no events reads as unchecked", () => {

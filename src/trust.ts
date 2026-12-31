@@ -9,7 +9,7 @@ export type ConceptStatus = "stable" | "draft" | "deprecated";
 
 interface VerifiedEvent {
   by: string;
-  at: string;
+  at: string; // an instant in UTC, as `normalizeInstant` gives it
 }
 
 export interface TrustRecord {
@@ -23,7 +23,7 @@ export interface TrustRecord {
   status: ConceptStatus;
   humanConfirmed: boolean; // any verified[].by starts with "human:"
   automationOnly: boolean; // verified holds events, none by a human: actor
-  unchecked: boolean; // no verified key, or one with no events
+  unchecked: boolean; // no verified event that counts, or an edit whose time does not read
   /** The latest human verification's actor (raw, e.g. "human:alice") and date
    *  (YYYY-MM-DD), for the handoff hint "Confirmed by <id> on <date>". */
   confirmedBy: string | null;
@@ -31,8 +31,9 @@ export interface TrustRecord {
   /** The `generated.by` producer (e.g. "process:ktl-librarian"), for the
    *  "drafted by the librarian" handoff. */
   generatedBy: string | null;
-  /** The later of `generated.at` and `revised.at` against the latest `human:`
-   *  event, compared whole (SPEC section 8). null = can't tell. */
+  /** The later of `generated.at` (without a `generated`, the older
+   *  `timestamp`) and `revised.at` against the latest `human:` event, compared
+   *  whole (SPEC section 8). null = can't tell. */
   editedSinceConfirmed: boolean | null;
   pastReview: boolean;
   dueSoon: boolean;
@@ -106,26 +107,33 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Bare `verified` mapping (`verified: { by, at }`) is read as a one-element
- *  list, per trust-fields.md's parsing notes. */
+/** The `verified` events that count, per trust-fields.md's parsing notes: each
+ *  has a `by` and an `at` that reads as a time, kept as an instant in UTC. A
+ *  bare `verified` mapping (`verified: { by, at }`) is a one-element list. */
 function normalizeVerifiedList(raw: unknown): VerifiedEvent[] {
   const asEvent = (v: unknown): VerifiedEvent | null => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
     const obj = v as Record<string, unknown>;
     const by = typeof obj["by"] === "string" ? obj["by"] : null;
-    const at = normalizeDateTime(obj["at"]);
-    if (!by) return null;
-    return { by, at: at ?? "" };
+    const at = normalizeInstant(obj["at"]);
+    return by && at ? { by, at } : null;
   };
   if (Array.isArray(raw)) return raw.map(asEvent).filter((e): e is VerifiedEvent => e !== null);
   const single = asEvent(raw);
   return single ? [single] : [];
 }
 
-function normalizeDateTime(value: unknown): string | null {
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === "string") return value;
-  return null;
+/** Whether a frontmatter value counts as absent: no value, null, a blank
+ *  string or an empty list. */
+function isAbsent(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
+}
+
+/** A frontmatter value that is a mapping, else null. A list is none, and
+ *  neither is the Date a parser may make of a plain date. */
+function mappingOf(value: unknown): Record<string, unknown> | null {
+  const isMapping = value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+  return isMapping ? (value as Record<string, unknown>) : null;
 }
 
 function isValidStatus(s: string): s is ConceptStatus {
@@ -179,40 +187,32 @@ export function buildTrustRecord(
   const invalidStatus = statusStr !== null && !isValidStatus(statusStr);
   const status: ConceptStatus = statusStr && isValidStatus(statusStr) ? statusStr : "stable";
 
+  // LOKF lets a producer record a later edit as `revised.at` and leave
+  // `generated.at` alone, so the last edit is the later of the two. The older
+  // `timestamp` stands in only on a concept with no `generated`, and one that
+  // does not read as a time counts as absent. A `generated` that is no mapping
+  // records nothing, as the report and lokf read it.
+  const generated = mappingOf(fm["generated"]);
+  const generatedBy = typeof generated?.["by"] === "string" ? generated["by"] : null;
+  const generatedAt = normalizeInstant(generated ? generated["at"] : fm["timestamp"]);
+  const revisedAt = normalizeInstant(mappingOf(fm["revised"])?.["at"]);
+  const lastEditAt = [generatedAt, revisedAt].filter((t): t is string => t !== null).sort().at(-1) ?? null;
+  // An edit recorded with no time that reads may be later than any check, so
+  // no check counts.
+  const undatedEdit = (generated !== null && generatedAt === null) || (!isAbsent(fm["revised"]) && revisedAt === null);
+
   // Events decide, not the key: `verified: []` and a bare `verified:` hold
   // none, so nobody has checked, as knowledge-report.sh reads them.
-  const events = normalizeVerifiedList(fm["verified"]);
+  const events = undatedEdit ? [] : normalizeVerifiedList(fm["verified"]);
   const humanEvents = events.filter((e) => e.by.startsWith("human:"));
   const humanConfirmed = humanEvents.length > 0;
   const automationOnly = events.length > 0 && !humanConfirmed;
   const unchecked = events.length === 0;
 
-  const generatedRaw = fm["generated"];
-  let generatedAt: string | null = null;
-  let generatedBy: string | null = null;
-  if (generatedRaw && typeof generatedRaw === "object" && !Array.isArray(generatedRaw)) {
-    generatedAt = normalizeDateTime((generatedRaw as Record<string, unknown>)["at"]);
-    const by = (generatedRaw as Record<string, unknown>)["by"];
-    generatedBy = typeof by === "string" ? by : null;
-  }
-  const timestampRaw = fm["timestamp"];
-  if (!generatedAt && typeof timestampRaw === "string") generatedAt = timestampRaw;
-  else if (!generatedAt && timestampRaw instanceof Date) generatedAt = normalizeDateTime(timestampRaw);
-
-  // LOKF lets a producer record a later edit as `revised.at` and leave
-  // `generated.at` alone, so the last edit is the later of the two.
-  const revisedRaw = fm["revised"];
-  let revisedAt: string | null = null;
-  if (revisedRaw && typeof revisedRaw === "object" && !Array.isArray(revisedRaw)) {
-    revisedAt = normalizeDateTime((revisedRaw as Record<string, unknown>)["at"]);
-  }
-  const lastEditAt = [generatedAt, revisedAt].filter((t): t is string => !!t).sort().at(-1) ?? null;
-
   let editedSinceConfirmed: boolean | null = null;
   if (lastEditAt) {
     const latestHuman = humanEvents
       .map((e) => e.at)
-      .filter(Boolean)
       .sort()
       .at(-1);
     if (latestHuman) {
@@ -224,12 +224,7 @@ export function buildTrustRecord(
   // and lokf read it, and one that does not read as a date is never fresh.
   // A null or empty value is not a review date (trust-fields.md, Datetimes).
   const staleRaw = fm["stale_after"];
-  const hasReviewDate = !(
-    staleRaw === undefined ||
-    staleRaw === null ||
-    (typeof staleRaw === "string" && !staleRaw.trim()) ||
-    (Array.isArray(staleRaw) && staleRaw.length === 0)
-  );
+  const hasReviewDate = !isAbsent(staleRaw);
   const staleAt = hasReviewDate ? normalizeInstant(staleRaw) : null;
   let pastReview = false;
   let dueSoon = false;

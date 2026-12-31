@@ -10,6 +10,11 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.80.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.79.0...v0.80.0).** No plugin change.
 
+### Fixed
+
+- **An older `timestamp` is the time of the last edit only on a concept with no `generated`, as the report script and lokf read it.**
+- **A check counts only when its time reads, and none counts beside a `generated` or `revised` whose time does not.** Such a concept reads *nobody has checked this yet*.
+
 ## [1.8.1] - 2026-12-27
 
 ### Changed
