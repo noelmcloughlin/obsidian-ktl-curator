@@ -19,6 +19,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 - **The queue no longer calls a concept a draft when it is none.** It reads *checked by automation only*.
 - **A Markdown file with no `type`, such as a folder's `README.md`, is no longer counted, labelled or queued as a concept.** The panel lists such files on a line of their own.
 - **The badge's tooltip no longer says one thing twice.**
+- **The line that *Retire* writes in `log.md` links the concept and its successor inside the bundle, and ends in one full stop.**
 
 ## [1.8.1] - 2026-12-27
 

@@ -885,24 +885,34 @@ section("edits.ts - log.md upsert", () => {
   const headingIdxOld = log.indexOf("## 2026-09-01");
   expect("newer date stays above older date (prepended)", headingIdxNew !== -1 && headingIdxOld !== -1 && headingIdxNew < headingIdxOld, log);
 
-  log = appendDeprecationLine(log, "2026-09-08", "Legacy Orders Sync", "../services/legacy-orders-sync.md", "replaced by the Orders API");
+  // The log sits at the bundle's root, so a link in it is a bundle path (SPEC 5.3).
+  log = appendDeprecationLine(log, "2026-09-08", "Legacy Orders Sync", "services/legacy-orders-sync.md", "replaced by the Orders API");
   expect(
     "deprecation line added under today's heading",
-    log.includes("* **Deprecation**: [Legacy Orders Sync](../services/legacy-orders-sync.md) retired - replaced by the Orders API."),
+    log.includes("* **Deprecation**: [Legacy Orders Sync](services/legacy-orders-sync.md) retired - replaced by the Orders API."),
     log
   );
 
   // With a successor, the line links it after "replaced by" (SPEC 5.3).
-  const linked = appendDeprecationLine("", "2026-09-08", "Old Export", "../services/old-export.md", "the nightly copy stopped", {
+  const linked = appendDeprecationLine("", "2026-09-08", "Old Export", "services/old-export.md", "the nightly copy stopped", {
     title: "Orders API",
-    path: "../services/orders-api.md",
+    path: "services/orders-api.md",
   });
   expect(
     "a successor is linked after 'replaced by'",
-    linked.includes("* **Deprecation**: [Old Export](../services/old-export.md) retired - replaced by [Orders API](../services/orders-api.md) - the nightly copy stopped."),
+    linked.includes("* **Deprecation**: [Old Export](services/old-export.md) retired - replaced by [Orders API](services/orders-api.md) - the nightly copy stopped."),
     linked
   );
 
+  for (const [reason, end] of [
+    ["the nightly copy stopped", "stopped."],
+    ["The nightly copy stopped.", "stopped."],
+    ["Who still reads it?", "it?"],
+    ["the v2.1 export replaced it", "it."],
+  ] as const) {
+    const line = appendDeprecationLine("", "2026-09-08", "Old Export", "services/old-export.md", reason).split("\n").find((l) => l.startsWith("* "));
+    expect(`the line ends once after the reason "${reason}"`, line === `* **Deprecation**: [Old Export](services/old-export.md) retired - ${reason.slice(0, reason.lastIndexOf(" "))} ${end}`, String(line));
+  }
 });
 
 section("edits.ts - GUARDRAIL: no verb touches a key outside its own row of §6.3", () => {

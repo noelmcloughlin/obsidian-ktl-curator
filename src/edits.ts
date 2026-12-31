@@ -309,7 +309,8 @@ export function appendDeprecationLine(
     return m && m[1] === today;
   });
   const replaced = successor ? `replaced by [${successor.title}](${successor.path}) - ` : "";
-  const depLine = `* **Deprecation**: [${title}](${path}) retired - ${replaced}${reason}.`;
+  const stop = /[.!?]$/.test(reason) ? "" : ".";
+  const depLine = `* **Deprecation**: [${title}](${path}) retired - ${replaced}${reason}${stop}`;
   if (headingIdx === -1) return [`## ${today}`, "", depLine, "", ...lines].join("\n");
   let insertAt = headingIdx + 1;
   for (let i = headingIdx + 1; i < lines.length; i++) {

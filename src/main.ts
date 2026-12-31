@@ -993,12 +993,13 @@ export default class KtlCuratorPlugin extends Plugin {
       Object.assign(fm, next);
     });
     const today = todayIso();
-    const relPath = `../${toBundlePath(file.path, root)}`;
-    const successorLink = successor ? { title: successor.title, path: `../${toBundlePath(successor.path, root)}` } : undefined;
+    // The log sits at the bundle's root, so its links are bundle paths.
+    const bundlePath = toBundlePath(file.path, root);
+    const successorLink = successor ? { title: successor.title, path: toBundlePath(successor.path, root) } : undefined;
     await this.withTally(
       root,
       (t) => (t.retired += 1),
-      (log) => appendDeprecationLine(log, today, record.title, relPath, reason, successorLink)
+      (log) => appendDeprecationLine(log, today, record.title, bundlePath, reason, successorLink)
     );
     new Notice(`Retired ${record.title}.`);
     await this.refreshAllReports();
