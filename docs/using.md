@@ -22,7 +22,7 @@ This page lists the panel, the review card and its five verbs, the in-editor aid
 | **Confirm** | your `verified` event appended, `draft` cleared, the next review date you accepted. When the concept's `resource` is a file in the vault, the event's `revision` holds the file's `sha256:` digest, the state you were shown. A URL or a file outside the vault gets no `revision` |
 | **Wrong - send back** | `status: draft`, and your note under `## Open questions` for the librarian |
 | **Wrong - I corrected it** | you make the edit yourself; this records that you authored it, and confirms it, with a `revision` as for **Confirm** |
-| **Retire** | `status: deprecated`, and `isReplacedBy` when you name a successor; plus its own dated line in the bundle's `log.md`, which links the successor |
+| **Retire** | `status: deprecated`, and `superseded_by` when you name a successor, in place of any `isReplacedBy`; plus its own dated line in the bundle's `log.md`, which links the successor |
 | **Later** | keeps it a draft; a review date only if you type one |
 
 Everything but **Later** also keeps one running `**Curation**` line under today's date in the bundle's `log.md`. Beyond that the plugin writes nothing: not `type`, not a relation, not a word of body text outside `## Open questions`, and never an existing `verified` event. Each verb takes one concept and one person's answer. There is no *confirm all*. In a repository, the skills' CI gate, `knowledge-registrar.yaml`, checks on each pull request that a new confirmation is backed by that person's approval of the pull request, or by their verified signature on the commit that recorded it.

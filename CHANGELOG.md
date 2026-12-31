@@ -20,6 +20,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 - **A Markdown file with no `type`, such as a folder's `README.md`, or with frontmatter that cannot be read, is no longer counted, labelled or queued as a concept.** The panel lists each kind on a line of its own.
 - **The badge's tooltip no longer says one thing twice.**
 - **The line that *Retire* writes in `log.md` links the concept and its successor inside the bundle, and ends in one full stop.**
+- **A retired concept's successor is read from `superseded_by`, or else from `isReplacedBy`, and *Retire* writes it as `superseded_by`, as the skills do.**
 
 ## [1.8.1] - 2026-12-27
 

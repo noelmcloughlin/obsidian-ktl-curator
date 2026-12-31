@@ -644,6 +644,57 @@ section("trust.ts - a concept naming itself is not relied upon by itself", () =>
   expect("self-reference does not inflate reliedOnBy", record.reliedOnBy === 0, String(record.reliedOnBy));
 });
 
+section("trust.ts - what replaced a retired concept", () => {
+  const base = "https://acme.example/knowledge/";
+  const live = ["x/a.md", "x/b.md", "b.md", "y/b.md", "c.md", ".trash/c.md", "x/New.md", "x/my concept.md"];
+  const successorOf = (frontmatter: Record<string, unknown>, root = "", path = "x/old.md"): string | null => {
+    const fms = new Map<string, Record<string, unknown>>(live.map((p) => [`${root}${p}`, { type: "Dataset", title: p }]));
+    fms.set(`${root}${path}`, { type: "Dataset", status: "deprecated", ...frontmatter });
+    fms.set("elsewhere/only.md", { type: "Dataset" });
+    const bundleRoot = root.replace(/\/$/, "");
+    const records = [...fms].map(([p, fm]) => buildTrustRecord({ path: p, bundleRoot, frontmatter: fm, headings: [], mintId: (q) => mintExpectedId(toBundlePath(q, bundleRoot), base) }, TODAY));
+    computeSuccessors(records, fms, new Map([[bundleRoot, base]]));
+    return records.find((r) => r.path === `${root}${path}`)!.successor;
+  };
+  const cases: [value: unknown, want: string | null][] = [
+    ["/x/a.md", "x/a.md"],
+    ["b.md", "x/b.md"],
+    ["./b.md", "x/b.md"],
+    ["../y/b.md", "y/b.md"],
+    ["c.md", "c.md"],
+    ["/c.md", "c.md"],
+    ["/b.md", "b.md"],
+    ["New.md", "x/New.md"],
+    ["new.md", null],
+    ["my%20concept.md", "x/my concept.md"],
+    ["b%2Emd?v=1#part", "x/b.md"],
+    ["b.md#part", "x/b.md"],
+    ["../../c.md", null],
+    ["../.trash/c.md", null],
+    ["b", null],
+    ["//x/a.md", null],
+    ["old.md", null],
+    ["missing.md", null],
+    [`${base}x/a`, "x/a.md"],
+    ["https://other.example/x/a", null],
+    [["missing.md", "/x/a.md"], "x/a.md"],
+    [42, null],
+    [null, null],
+  ];
+  for (const [value, want] of cases) {
+    const got = successorOf({ superseded_by: value });
+    expect(`superseded_by ${JSON.stringify(value)} names ${want ?? "nothing"}`, got === want, String(got));
+  }
+  const both = { superseded_by: "/x/a.md", isReplacedBy: [`${base}x/b`] };
+  expect("superseded_by decides over isReplacedBy", successorOf(both) === "x/a.md", String(successorOf(both)));
+  const stale = { superseded_by: "/x/gone.md", isReplacedBy: [`${base}x/b`] };
+  expect("isReplacedBy counts when superseded_by names no concept", successorOf(stale) === "x/b.md", String(successorOf(stale)));
+  expect("in a bundle that is a folder of the vault, the path is the bundle's", successorOf({ superseded_by: "/x/a.md" }, "kb/") === "x/a.md", String(successorOf({ superseded_by: "/x/a.md" }, "kb/")));
+  expect("a path does not lead out of that bundle", successorOf({ superseded_by: "../../elsewhere/only.md" }, "kb/") === null, String(successorOf({ superseded_by: "../../elsewhere/only.md" }, "kb/")));
+  expect("a concept at the bundle's root", successorOf({ superseded_by: "x/a.md" }, "", "old.md") === "x/a.md", String(successorOf({ superseded_by: "x/a.md" }, "", "old.md")));
+  expect("a live concept has no successor", successorOf({ superseded_by: "/x/a.md", status: "stable" }) === null, "");
+});
+
 section("bundle.ts - the relation fields are the pinned schema's", () => {
   // The rule the skills repository's contract applies to knowledge-report.sh:
   // every slot the schema ranges over Concept, apart from `concepts` and `target`.
@@ -823,13 +874,13 @@ section("edits.ts - Retire", () => {
   const fm = structuredClone(EXAMPLE_FM);
   const next = applyRetire(fm);
   expect("only status changes", next["status"] === "deprecated" && next["title"] === fm["title"], JSON.stringify(next));
-  const withSuccessor = applyRetire(fm, "https://acme.example/knowledge/services/orders-v2");
-  expect("a named successor goes under isReplacedBy as a one-item list", JSON.stringify(withSuccessor["isReplacedBy"]) === JSON.stringify(["https://acme.example/knowledge/services/orders-v2"]), JSON.stringify(withSuccessor));
-  const proposed = { ...fm, isReplacedBy: ["https://acme.example/knowledge/services/agent-guess"] };
-  const replaced = applyRetire(proposed, "https://acme.example/knowledge/services/orders-v2");
-  expect("it replaces a value already there", JSON.stringify(replaced["isReplacedBy"]) === JSON.stringify(["https://acme.example/knowledge/services/orders-v2"]), JSON.stringify(replaced));
+  const withSuccessor = applyRetire(fm, "services/orders-v2.md");
+  expect("a named successor goes under superseded_by, as a path from the bundle's root", withSuccessor["superseded_by"] === "/services/orders-v2.md" && !("isReplacedBy" in withSuccessor), JSON.stringify(withSuccessor));
+  const proposed = { ...fm, isReplacedBy: ["https://acme.example/knowledge/services/agent-guess"], superseded_by: "/services/agent-guess.md" };
+  const replaced = applyRetire(proposed, "services/orders-v2.md");
+  expect("it replaces a value already there, in either field", replaced["superseded_by"] === "/services/orders-v2.md" && !("isReplacedBy" in replaced), JSON.stringify(replaced));
   const cleared = applyRetire(proposed);
-  expect("with no successor named, a value an agent proposed is removed", !("isReplacedBy" in cleared), JSON.stringify(cleared));
+  expect("with no successor named, a value an agent proposed is removed from both fields", !("superseded_by" in cleared) && !("isReplacedBy" in cleared), JSON.stringify(cleared));
 });
 
 section("edits.ts - Later", () => {
@@ -938,7 +989,7 @@ section("edits.ts - GUARDRAIL: no verb touches a key outside its own row of §6.
     { verb: "Send back", run: (fm) => applySendBack(fm), allowed: ["status"] },
     { verb: "Corrected", run: (fm) => applyCorrected(fm, "ada", "2026-09-08T14:00:00Z"), allowed: ["generated", "status", "verified"] },
     { verb: "Retire", run: (fm) => applyRetire(fm), allowed: ["status"] },
-    { verb: "Retire with a successor", run: (fm) => applyRetire(fm, "https://acme.example/knowledge/services/orders-v2"), allowed: ["isReplacedBy", "status"] },
+    { verb: "Retire with a successor", run: (fm) => applyRetire(fm, "services/orders-v2.md"), allowed: ["status", "superseded_by"] },
     { verb: "Later", run: (fm) => applyLater(fm, "2026-12-24"), allowed: ["stale_after", "status"] },
   ];
 

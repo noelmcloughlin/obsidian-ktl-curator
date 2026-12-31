@@ -2,7 +2,7 @@
 // ranked "worth ten minutes today" queue. Pure: no Obsidian, no Date.now().
 // Rules verbatim from ktl-curator's references/trust-fields.md - this file
 // does not restate them, it implements them.
-import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, conceptType, dirOf, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
+import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, conceptType, dirOf, linkedBundlePaths, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
 
 export type ConceptClass = "known" | "unknown";
 export type ConceptStatus = "stable" | "draft" | "deprecated";
@@ -408,34 +408,51 @@ function isReplacedByTargetsOf(fm: Record<string, unknown>): unknown[] {
   return targets;
 }
 
+/** The record a `superseded_by` value names, or null: the path of a concept's
+ *  file, or an IRI, which resolves as a relation target does. */
+function supersedingRecord(
+  raw: unknown,
+  retired: TrustRecord,
+  baseIri: string | null,
+  byId: Map<string, TrustRecord>,
+  byPath: Map<string, TrustRecord>
+): TrustRecord | null {
+  if (typeof raw !== "string") return null;
+  if (resolveRelationTarget(raw, baseIri).kind !== "internal-relative") return resolveTargetRecord(raw, retired, baseIri, byId);
+  const root = retired.bundleRoot;
+  const paths = linkedBundlePaths(raw.trim(), dirOf(toBundlePath(retired.path, root)));
+  return paths.map((p) => byPath.get(root ? `${root}/${p}` : p)).find((r) => r !== undefined) ?? null;
+}
+
 /**
- * Fills in every retired record's `successor` and `successorTitle` from
- * `isReplacedBy`, the first target that names a concept; a `**Deprecation**`
- * line in `log.md` names none (SPEC 5.3). Like `computeReliedOnBy`, a second
- * pass over every record, after it.
+ * Fills in every retired record's `successor` and `successorTitle` from its
+ * `superseded_by`, or else from `isReplacedBy`: the first value that names
+ * another concept. A `**Deprecation**` line in `log.md` names none (SPEC 5.3).
+ * Like `computeReliedOnBy`, a second pass over every record, after it.
  */
 export function computeSuccessors(
   records: TrustRecord[],
   frontmatterByPath: Map<string, Record<string, unknown>>,
   baseIriByRoot: Map<string, string | null>
 ): void {
-  const byId = new Map<string, TrustRecord>();
-  for (const r of records) byId.set(r.id, r);
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const byPath = new Map(records.map((r) => [r.path, r]));
 
   for (const r of records) {
     r.successor = null;
     r.successorTitle = null;
     if (r.status !== "deprecated") continue;
     const fm = frontmatterByPath.get(r.path);
+    if (!fm) continue;
     const baseIri = baseIriByRoot.get(r.bundleRoot) ?? null;
-    const fromField = fm
-      ? isReplacedByTargetsOf(fm)
-          .map((raw) => resolveTargetRecord(raw, r, baseIri, byId))
-          .find((hit): hit is TrustRecord => hit !== null && hit !== r)
-      : undefined;
-    if (!fromField) continue;
-    r.successor = toBundlePath(fromField.path, fromField.bundleRoot);
-    r.successorTitle = fromField.title;
+    const named = [
+      ...[fm["superseded_by"]].flat().map((raw) => supersedingRecord(raw, r, baseIri, byId, byPath)),
+      ...isReplacedByTargetsOf(fm).map((raw) => resolveTargetRecord(raw, r, baseIri, byId)),
+    ];
+    const successor = named.find((hit) => hit !== null && hit !== r);
+    if (!successor) continue;
+    r.successor = toBundlePath(successor.path, successor.bundleRoot);
+    r.successorTitle = successor.title;
   }
 }
 

@@ -467,8 +467,8 @@ export class KtlCuratorView extends ItemView {
   }
 
   /** Asks what replaced the concept, if anything, and why it is retired. The
-   *  successor is one of the bundle's other concepts, not retired; its id goes
-   *  under `isReplacedBy` and its link into the log line (SPEC 5.3). */
+   *  successor is one of the bundle's other concepts, not retired; its path
+   *  goes under `superseded_by` and its link into the log line (SPEC 5.3). */
   private promptRetire(dialog: HTMLElement, file: TFile, record: TrustRecord, root: string) {
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-note-dialog" });

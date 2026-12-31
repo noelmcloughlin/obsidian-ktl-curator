@@ -96,13 +96,15 @@ export function applyCorrected(
   return next;
 }
 
-/** Retire: `status: deprecated`, and `isReplacedBy: [<id>]` when the person
- *  names a successor, in place of any value already there. With none named,
- *  any value an agent proposed is removed. Nothing else changes. */
-export function applyRetire(fm: Record<string, unknown>, successorId?: string): Record<string, unknown> {
+/** Retire: `status: deprecated`, and when the person names a successor, its
+ *  path from the bundle's root as `superseded_by`, the key OKF 0.3 gives a
+ *  retired concept. Any value already there goes, and any `isReplacedBy`, so
+ *  that the two cannot name different concepts. Nothing else changes. */
+export function applyRetire(fm: Record<string, unknown>, successorPath?: string): Record<string, unknown> {
   const next: Record<string, unknown> = { ...fm, status: "deprecated" };
-  if (successorId) next["isReplacedBy"] = [successorId];
-  else delete next["isReplacedBy"];
+  if (successorPath) next["superseded_by"] = `/${successorPath}`;
+  else delete next["superseded_by"];
+  delete next["isReplacedBy"];
   return next;
 }
 

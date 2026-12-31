@@ -998,25 +998,25 @@ export default class KtlCuratorPlugin extends Plugin {
     await this.refreshAllReports();
   }
 
-  /** Retire, with the successor the person chose, if any: its id goes under
-   *  `isReplacedBy` and its link into the Deprecation line (SPEC 5.3). */
+  /** Retire, with the successor the person chose, if any: its path goes under
+   *  `superseded_by` and its link into the Deprecation line (SPEC 5.3). */
   async retire(file: TFile, record: TrustRecord, root: string, reason: string, successor?: TrustRecord): Promise<void> {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
+    const replacement = successor ? { title: successor.title, path: toBundlePath(successor.path, root) } : undefined;
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyRetire(fm, successor?.id);
+      const next = applyRetire(fm, replacement?.path);
       Object.keys(fm).forEach((k) => delete fm[k]);
       Object.assign(fm, next);
     });
     const today = todayIso();
     // The log sits at the bundle's root, so its links are bundle paths.
     const bundlePath = toBundlePath(file.path, root);
-    const successorLink = successor ? { title: successor.title, path: toBundlePath(successor.path, root) } : undefined;
     await this.withTally(
       root,
       (t) => (t.retired += 1),
-      (log) => appendDeprecationLine(log, today, record.title, bundlePath, reason, successorLink)
+      (log) => appendDeprecationLine(log, today, record.title, bundlePath, reason, replacement)
     );
     new Notice(`Retired ${record.title}.`);
     await this.refreshAllReports();
