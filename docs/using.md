@@ -10,6 +10,7 @@ This page lists the panel, the review card and its five verbs, the in-editor aid
 - **Worth ten minutes today**: up to five concepts, ranked by what most needs a person: past its review date or edited since confirmed, then drafts with open questions, then the wholly unchecked. Within each group, the most-relied-upon concept comes first.
 - **Open questions the librarian left**: what a previous pass flagged and could not settle alone.
 - The **active note**, pinned, with its labels and a *Review this note* button.
+- **Markdown files with no type, which are not concepts**: shown when the bundle has any, such as a folder's `README.md`. None of them is counted, labelled or queued. Look here for a concept that lost its `type`, or whose frontmatter does not parse.
 
 ## The review card
 

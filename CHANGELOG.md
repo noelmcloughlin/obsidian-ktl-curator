@@ -17,6 +17,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 - **A check counts only when its `by` names an actor, so `human:` with no id no longer reads as a person.**
 - **A check by automation that is older than the last edit no longer counts as one.** The concept reads *edited since automation last checked it* and is counted under *Nobody checked*.
 - **The queue no longer calls a concept a draft when it is none.** It reads *checked by automation only*.
+- **A Markdown file with no `type`, such as a folder's `README.md`, is no longer counted, labelled or queued as a concept.** The panel lists such files on a line of their own.
 
 ## [1.8.1] - 2026-12-27
 

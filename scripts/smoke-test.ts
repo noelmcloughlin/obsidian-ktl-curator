@@ -31,6 +31,7 @@ import {
   RELATION_FIELDS,
   HARDCODED_RELATION_FIELDS,
   classify,
+  conceptType,
   splitSourceLocator,
   hasUrlScheme,
   dirOf,
@@ -171,6 +172,23 @@ section("bundle.ts - frontmatter / classify / relations", () => {
   expect("resolveRelationTarget describes a mapping by shape, never [object Object]", resolveRelationTarget({}, null).raw === "<a mapping>", resolveRelationTarget({}, null).raw);
 });
 
+section("bundle.ts - a Markdown file with no type is not a concept", () => {
+  const reads = (what: string, frontmatter: Record<string, unknown>, want: string | null) =>
+    expect(`${what} ${want === null ? "makes no concept" : "makes a concept"}`, conceptType(frontmatter) === want, String(conceptType(frontmatter)));
+  reads("a class", { type: "Service" }, "Service");
+  reads("a class with spaces around it", { type: " Service " }, "Service");
+  reads("a number in quotes", { type: "42" }, "42");
+  reads("no frontmatter", {}, null);
+  reads("frontmatter without the key", { title: "Orders API", verified: [{ by: "human:alice", at: "2026-01-15" }] }, null);
+  reads("an empty type", { type: "" }, null);
+  reads("a blank type", { type: "  " }, null);
+  reads("a null type", { type: null }, null);
+  reads("a list", { type: ["Service"] }, null);
+  reads("a mapping", { type: { name: "Service" } }, null);
+  reads("a number", { type: 42 }, null);
+  reads("a boolean", { type: true }, null);
+});
+
 section("bundle.ts - source locators (§6.2)", () => {
   const cases: [string, string, string | null][] = [
     ["services/orders/openapi.yaml", "services/orders/openapi.yaml", null],
@@ -210,11 +228,10 @@ function walkMarkdown(dir: string): string[] {
   return out;
 }
 
-function parseFixture(content: string): { hasFm: boolean; data: Record<string, unknown>; body: string } {
+function parseFixture(content: string): { data: Record<string, unknown>; body: string } {
   const { hasFm, raw, body } = splitFrontmatter(content);
-  if (!hasFm) return { hasFm: false, data: {}, body };
-  const parsed = loadYaml(raw);
-  return { hasFm: true, data: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}, body };
+  const parsed = hasFm ? loadYaml(raw) : null;
+  return { data: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}, body };
 }
 
 /** Minimal heading extractor for the fixture bodies: matches Obsidian's
@@ -229,21 +246,26 @@ function extractHeadings(body: string): HeadingLine[] {
 }
 
 /** Reads a fixture bundle at `<dir>/knowledge/` the way the plugin does: one
- *  record per concept, then the two second passes (reliance, successors). */
-function loadBundle(dir: string, today: string): { records: TrustRecord[]; frontmatterByPath: Map<string, Record<string, unknown>>; bodyByPath: Map<string, string> } {
+ *  record per concept, the files that are none apart, then the two second
+ *  passes (reliance, successors). */
+function loadBundle(dir: string, today: string): { records: TrustRecord[]; notConcepts: string[]; frontmatterByPath: Map<string, Record<string, unknown>>; bodyByPath: Map<string, string> } {
   const root = join(dir, "knowledge");
   const files = walkMarkdown(root);
   const baseIri = "https://example.test/knowledge/";
   const frontmatterByPath = new Map<string, Record<string, unknown>>();
   const bodyByPath = new Map<string, string>();
   const records: TrustRecord[] = [];
+  const notConcepts: string[] = [];
 
   for (const full of files) {
     const rel = relative(dir, full).split(sep).join("/"); // "knowledge/..."
     if (isReserved(rel) !== null) continue;
     const content = readFileSync(full, "utf8");
-    const { hasFm, data, body } = parseFixture(content);
-    if (!hasFm) continue;
+    const { data, body } = parseFixture(content);
+    if (conceptType(data) === null) {
+      notConcepts.push(rel);
+      continue;
+    }
     frontmatterByPath.set(rel, data);
     bodyByPath.set(rel, body);
     const record = buildTrustRecord(
@@ -268,7 +290,7 @@ function loadBundle(dir: string, today: string): { records: TrustRecord[]; front
   const baseIriByRoot = new Map([["knowledge", baseIri]]);
   computeReliedOnBy(records, frontmatterByPath, baseIriByRoot);
   computeSuccessors(records, frontmatterByPath, baseIriByRoot);
-  return { records, frontmatterByPath, bodyByPath };
+  return { records, notConcepts, frontmatterByPath, bodyByPath };
 }
 
 function loadFixtureBundle() {
@@ -1375,12 +1397,13 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
   interface Expected {
     health: Record<string, number>;
     labels: Record<string, string[]>;
+    not_concepts: string[];
     successor: Record<string, string>;
     relied_on: Record<string, number>;
     queue: string[];
   }
   const expected = JSON.parse(readFileSync(join(CONFORMANCE_DIR, "expected.json"), "utf8")) as Expected;
-  const { records } = loadBundle(CONFORMANCE_DIR, "2030-01-01");
+  const { records, notConcepts } = loadBundle(CONFORMANCE_DIR, "2030-01-01");
   const bundlePath = (r: TrustRecord) => toBundlePath(r.path, "knowledge");
 
   const health = computeHealth(records);
@@ -1413,6 +1436,8 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     return out.sort();
   };
   expect("every concept of the fixture is read", records.length === Object.keys(expected.labels).length, `${records.length} records`);
+  const others = notConcepts.map((path) => toBundlePath(path, "knowledge"));
+  expect("the files that are not concepts match", JSON.stringify(others) === JSON.stringify(expected.not_concepts), others.join(", "));
   for (const r of records) {
     const want = (expected.labels[bundlePath(r)] ?? []).filter((l) => l !== "disputed").sort();
     const have = labelsOf(r);

@@ -3,6 +3,7 @@ import { App, Modal, Notice, Plugin, Setting, TFile, TFolder, type TAbstractFile
 import {
   bundleLogPath,
   bundleRootIndexPath,
+  conceptType,
   hasUrlScheme,
   hiddenRootSegment,
   isExcluded,
@@ -83,6 +84,8 @@ export interface BundleReport {
   queueRemaining: number;
   openQuestions: OpenQuestionEntry[];
   vocabularyIssues: { path: string; message: string }[];
+  /** The Markdown files that are no concepts, which no count above holds. */
+  notConcepts: string[];
   scanned: number;
   ioIssues: string[]; // misconfigured-root findings (§5.1)
   /** null = the feedback file isn't reachable from this vault (§10). */
@@ -494,9 +497,14 @@ export default class KtlCuratorPlugin extends Plugin {
       const recordsByRootNext = new Map<string, TrustRecord[]>();
       const frontmatterByPath = new Map<string, Record<string, unknown>>();
       const vocabularyByRoot = new Map<string, { path: string; message: string }[]>();
+      const notConceptsByRoot = new Map<string, string[]>();
       const cacheMisses: { file: TFile; root: string }[] = [];
 
       const addRecord = (file: TFile, root: string, parsed: { fm: Record<string, unknown>; headings: HeadingLine[] }) => {
+        if (conceptType(parsed.fm) === null) {
+          notConceptsByRoot.get(root)!.push(file.path);
+          return;
+        }
         const baseIri = baseIriByRoot.get(root) ?? null;
         frontmatterByPath.set(file.path, parsed.fm);
         const record = buildTrustRecord(
@@ -525,6 +533,7 @@ export default class KtlCuratorPlugin extends Plugin {
       for (const root of roots) {
         recordsByRootNext.set(root, []);
         vocabularyByRoot.set(root, []);
+        notConceptsByRoot.set(root, []);
         for (const file of filesByRoot.get(root) ?? []) {
           const cached = this.cachedConcept(file);
           if (cached) addRecord(file, root, cached);
@@ -578,6 +587,7 @@ export default class KtlCuratorPlugin extends Plugin {
           queueRemaining: Math.max(0, eligible.length - queue.length),
           openQuestions,
           vocabularyIssues: vocabularyByRoot.get(root) ?? [],
+          notConcepts: (notConceptsByRoot.get(root) ?? []).sort(),
           scanned: records.length,
           ioIssues: this.ioIssuesFor(root),
           feedbackCount: await this.countFeedbackEntries(),
@@ -690,6 +700,7 @@ export default class KtlCuratorPlugin extends Plugin {
     } catch {
       return null;
     }
+    if (conceptType(fm) === null) return null;
     const headings: HeadingLine[] = (this.app.metadataCache.getFileCache(file)?.headings ?? []).map((h) => ({
       level: h.level,
       heading: h.heading,

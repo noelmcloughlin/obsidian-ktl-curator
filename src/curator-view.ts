@@ -1,6 +1,7 @@
 // curator-view.ts - the "Curate" side panel: the read-only trust report
 // (§5.3) and the one-concept-at-a-time review card (§6).
 import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
+import { toBundlePath } from "./bundle";
 import type KtlCuratorPlugin from "./main";
 import type { TrustRecord } from "./trust";
 import { queueReason } from "./trust-label";
@@ -51,6 +52,7 @@ export class KtlCuratorView extends ItemView {
   private reviewing: ReviewState | null = null;
   private bundleSelectorRoot: string | null = null;
   private openQuestionsCollapsed = false;
+  private notConceptsOpen = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: KtlCuratorPlugin) {
     super(leaf);
@@ -225,6 +227,21 @@ export class KtlCuratorView extends ItemView {
       vocab.setText(
         `Vocabulary fit: ${report.vocabularyIssues.length} concept(s) don't fit the known vocabulary (${types}). A domain vocabulary's classes belong under Settings → Type vocabulary.`
       );
+    }
+
+    // Files that are no concepts, in the report script's words, so that a
+    // concept that lost its `type` still shows somewhere.
+    if (report.notConcepts.length > 0) {
+      const box = c.createEl("details", { cls: "ktl-not-concepts" });
+      box.open = this.notConceptsOpen;
+      const summary = box.createEl("summary", { cls: "ktl-collapsible", text: `Markdown files with no type, which are not concepts: ${report.notConcepts.length}` });
+      // The click comes before the list opens or closes. The `toggle` event
+      // comes too late when a refresh redraws the panel in between.
+      summary.addEventListener("click", () => (this.notConceptsOpen = !box.open));
+      for (const path of report.notConcepts) {
+        const row = box.createDiv({ cls: "ktl-oq-row", text: toBundlePath(path, report.root) });
+        row.addEventListener("click", () => this.openFile(path));
+      }
     }
 
     // What is still waiting behind the queue - not "every note not shown".

@@ -246,6 +246,14 @@ export function asScalar(value: unknown): string | null {
   return null;
 }
 
+/** The `type` of a concept, or null for a Markdown file that is none: one with
+ *  no frontmatter, or with no `type` in text (OKF 0.3, section 3.2). A folder's
+ *  README.md is one such file. */
+export function conceptType(frontmatter: Record<string, unknown>): string | null {
+  const type = frontmatter["type"];
+  return typeof type === "string" && type.trim() ? type.trim() : null;
+}
+
 export function normalizeTypeKey(type: string): string {
   return type.trim().replace(/\s+/g, "").toLowerCase();
 }

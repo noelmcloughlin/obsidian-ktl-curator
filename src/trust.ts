@@ -2,7 +2,7 @@
 // ranked "worth ten minutes today" queue. Pure: no Obsidian, no Date.now().
 // Rules verbatim from ktl-curator's references/trust-fields.md - this file
 // does not restate them, it implements them.
-import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, dirOf, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
+import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, conceptType, dirOf, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
 
 export type ConceptClass = "known" | "unknown";
 export type ConceptStatus = "stable" | "draft" | "deprecated";
@@ -185,8 +185,7 @@ export function buildTrustRecord(
   const today = now.slice(0, 10);
   const nowAt = normalizeInstant(now) ?? now;
 
-  const typeRaw = fm["type"];
-  const type = typeof typeRaw === "string" && typeRaw.trim() ? typeRaw.trim() : null;
+  const type = conceptType(fm);
 
   const statusRaw = fm["status"];
   const statusStr = typeof statusRaw === "string" ? statusRaw.trim() : null;
