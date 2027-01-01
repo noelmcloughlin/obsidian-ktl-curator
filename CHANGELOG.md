@@ -6,6 +6,8 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-01
+
 ### Added
 
 - **A refutation shows beside a concept's tier, in the health line and on the review card with its reason, and puts the concept in the queue's first group.** An edit ends it, and a confirmation does not.
