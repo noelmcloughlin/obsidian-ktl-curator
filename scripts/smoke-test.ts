@@ -1607,6 +1607,11 @@ section("edits.ts - the missing-concept placeholder is a valid draft record", ()
   expect("id is minted under base_iri", fm["id"] === "https://acme.example/knowledge/datasets/orders", String(fm["id"]));
   expect("it is a draft - nothing has been derived yet", fm["status"] === "draft", String(fm["status"]));
   expect("generated.by is the session, so the librarian may fill it", (fm["generated"] as Record<string, unknown>)?.["by"] === "process:ktl-curator", JSON.stringify(fm["generated"]));
+  for (const title of ["Limits: the daily one", "@platform", "3.10", "C# style #3", 'The "fast" \\ lane']) {
+    const named = renderMissingPlaceholder("https://acme.example/knowledge/", "Dataset", "datasets/orders", title, "ada", "2026-09-14T09:00:00Z", "2026-09-14", "Hint.");
+    const read = (loadYaml(splitFrontmatter(named).raw) as Record<string, unknown>)["title"];
+    expect(`the title reads back as typed: ${title}`, read === title, JSON.stringify(read));
+  }
   const noLogin = renderMissingPlaceholder("https://acme.example/knowledge/", "Dataset", "datasets/orders", "Orders", null, "2026-09-14T09:00:00Z", "2026-09-14", "Hint.");
   expect("with no id, the question's actor is the session too", noLogin.includes("- 2026-09-14, process:ktl-curator: reported missing."), noLogin);
 

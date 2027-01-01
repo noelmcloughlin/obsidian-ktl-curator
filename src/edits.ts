@@ -462,7 +462,7 @@ export function renderMissingPlaceholder(
   return `---
 type: ${type}
 id: ${baseIri}${slug}
-title: ${title}
+title: ${JSON.stringify(title)}
 description: Placeholder - not yet derived from the repository.
 status: draft
 generated:
