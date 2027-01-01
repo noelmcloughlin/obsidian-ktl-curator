@@ -21,6 +21,8 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 - **The badge's tooltip no longer says one thing twice.**
 - **The line that *Retire* writes in `log.md` links the concept and its successor inside the bundle, and ends in one full stop.**
 - **A retired concept's successor is read from `superseded_by`, or else from `isReplacedBy`, and *Retire* writes it as `superseded_by`, as the skills do.**
+- **Each verb writes the times of a concept in quotes, and a refutation's reason too, so that a verdict passes the gate's conventions check.** Obsidian leaves the quotes out, and the check refused every concept a verb had written to.
+- **A note typed on several lines is one bullet under `## Open questions`**, where each line became a bullet of its own, which the check refuses.
 
 ## [1.8.1] - 2026-12-27
 

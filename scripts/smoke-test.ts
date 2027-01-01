@@ -78,6 +78,8 @@ import {
   readCurationTally,
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
+  oneLine,
+  quoteEvents,
 } from "../src/edits";
 import { DEFAULT_SETTINGS, mergeSavedSettings } from "../src/settings-model";
 import { FIELD_ORDER, LOKF_FIELD_DOCS, resolveFieldDocs } from "../src/fields";
@@ -839,6 +841,48 @@ section("edits.ts - Wrong / corrected", () => {
   const events = next["verified"] as { by: string; at: string }[];
   expect("verified event appended, prior preserved", events.length === 2 && events[0]!.by === "process:ktl-librarian", JSON.stringify(events));
   expect("status: draft removed", !("status" in next), "");
+});
+
+// What the real Obsidian 1.13.7 writes through processFrontMatter, line by line.
+section("edits.ts - quoteEvents puts back the quotes Obsidian leaves out", () => {
+  const quoted = (name: string, raw: string, want: string) => {
+    const got = quoteEvents(raw);
+    expect(name, got === want, JSON.stringify(got));
+    expect(`${name}, and once is enough`, quoteEvents(got) === want, JSON.stringify(quoteEvents(got)));
+  };
+  quoted("the time of generated", "generated:\n  by: human:ada\n  at: 2026-09-08T14:00:00Z", 'generated:\n  by: human:ada\n  at: "2026-09-08T14:00:00Z"');
+  quoted(
+    "the time of each event of a list, whichever key comes first",
+    "verified:\n  - by: human:ada\n    at: 2026-09-08T14:00:00Z\n  - at: 2026-09-09\n    by: human:bob",
+    'verified:\n  - by: human:ada\n    at: "2026-09-08T14:00:00Z"\n  - at: "2026-09-09"\n    by: human:bob'
+  );
+  quoted("a reason", "refuted:\n  - by: human:ada\n    reason: The window is 30 days.", 'refuted:\n  - by: human:ada\n    reason: "The window is 30 days."');
+  quoted("a reason YAML would read as a boolean", "refuted:\n  - reason: no", 'refuted:\n  - reason: "no"');
+  quoted("a quote and a backslash in a reason", 'refuted:\n  - reason: The page says "30" in C:\\new.', 'refuted:\n  - reason: "The page says \\"30\\" in C:\\\\new."');
+  quoted("with Windows line endings", "generated:\r\n  at: 2026-09-08\r", 'generated:\r\n  at: "2026-09-08"\r');
+
+  const same = (name: string, raw: string) => quoted(name, raw, raw);
+  same("a time and a reason in quotes stay", "refuted:\n  - at: \"2026-09-08T14:00:00Z\"\n    reason: 'The page says \"30\": not 14.'");
+  same("a time that does not read stays", "generated:\n  at: soon");
+  same("an empty time stays", "generated:\n  at:\n  by: human:ada");
+  same("another date stays", "stale_after: 2026-09-08\ntimestamp: 2026-09-08T14:00:00Z");
+  same("a reason outside refuted stays", "excluded:\n  - resource: a.md\n    reason: Out of date.");
+  same("a comment stays one", "refuted:\n  - at: 2026-09-08 # a note\n    reason: Wrong. # a note");
+  same("a block of text stays", "description: |-\n  The line\n\n  at: 2026-09-08\ntitle: T");
+  same("a block of text under a list entry stays", "refuted:\n  - reason: |-\n      two\n      at: 2026-09-08\n    by: human:ada");
+  quoted("the time after a block of text", "refuted:\n  - reason: >\n      two\n    at: 2026-09-08", 'refuted:\n  - reason: >\n      two\n    at: "2026-09-08"');
+  quoted("a later key is not under refuted", "refuted:\n  - reason: No.\nexcluded:\n  - reason: No.", 'refuted:\n  - reason: "No."\nexcluded:\n  - reason: No.');
+});
+
+section("edits.ts - a note is one line", () => {
+  const says = (name: string, text: string, want: string) => expect(name, oneLine(text) === want, JSON.stringify(oneLine(text)));
+  says("line breaks, tabs and runs of spaces are one space", " The window\r\n\tis  30 days.\n", "The window is 30 days.");
+  says("so are the line breaks a reader does not see", "The\u0085window\u2028is\u202930 days.", "The window is 30 days.");
+  says("a control character is a space", "The window\u001b[31m is\u007f30 days.", "The window [31m is 30 days.");
+  says("characters that no YAML reader takes are left out", "30\uffff days\ud800\u{10ffff}.", "30 days.");
+  says("any other character stays", "Le café: 30 j 😀, 30\u200b d \"x\" \\d", "Le café: 30 j 😀, 30\u200b d \"x\" \\d");
+  const typed = appendOpenQuestion("Body.\n", "ada", "2026-09-08", "Two things:\n- the path\n## the limit");
+  expect("a note typed on several lines is one bullet", typed.endsWith("## Open questions\n\n- 2026-09-08, human:ada: Two things: - the path ## the limit\n"), typed);
 });
 
 section("edits.ts - revision on the person's event", () => {

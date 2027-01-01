@@ -43,6 +43,7 @@ import {
   applySendBack,
   applyStaleAfter,
   deleteOpenQuestionsSection,
+  quoteEvents,
   readCurationTally,
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
@@ -899,15 +900,23 @@ export default class KtlCuratorPlugin extends Plugin {
   }
 
   /**
-   * A body edit, applied atomically and confined to the `## Open questions`
-   * section (§6.6): the frontmatter block is carried across verbatim, so a
-   * transform can only ever touch body text.
+   * One verb's edit of a concept. Obsidian writes the frontmatter that `edit`
+   * returns. The second write puts back the quotes Obsidian leaves out, and
+   * applies the body edit, which a verb confines to `## Open questions` (§6.6).
    */
-  private async processBody(file: TFile, transform: (body: string) => string): Promise<void> {
+  private async editConcept(
+    file: TFile,
+    edit: (fm: Record<string, unknown>) => Record<string, unknown>,
+    editBody: (body: string) => string = (body) => body
+  ): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+      const next = edit(fm);
+      Object.keys(fm).forEach((k) => delete fm[k]);
+      Object.assign(fm, next);
+    });
     await this.app.vault.process(file, (content) => {
       const { hasFm, raw, body } = splitFrontmatter(content);
-      const nextBody = transform(body);
-      return hasFm ? `---\n${raw}\n---${nextBody}` : nextBody;
+      return hasFm ? `---\n${quoteEvents(raw)}\n---${editBody(body)}` : editBody(body);
     });
   }
 
@@ -947,14 +956,11 @@ export default class KtlCuratorPlugin extends Plugin {
     if (!curatorId) return;
     const revision = await this.resourceRevision(file, root);
     const now = nowIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyStaleAfter(applyConfirm(fm, curatorId, now, revision), staleAfter);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
-    if (record.hasOpenQuestions && openQuestionsAnswered) {
-      await this.processBody(file, deleteOpenQuestionsSection);
-    }
+    await this.editConcept(
+      file,
+      (fm) => applyStaleAfter(applyConfirm(fm, curatorId, now, revision), staleAfter),
+      record.hasOpenQuestions && openQuestionsAnswered ? deleteOpenQuestionsSection : undefined
+    );
     await this.withTally(root, (t) => (t.confirmed += 1));
     new Notice(`Confirmed ${record.title}.`);
     await this.refreshAllReports();
@@ -965,12 +971,7 @@ export default class KtlCuratorPlugin extends Plugin {
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
     const dateOnly = todayIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applySendBack(fm);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
-    await this.processBody(file, (body) => appendOpenQuestion(body, curatorId, dateOnly, note));
+    await this.editConcept(file, applySendBack, (body) => appendOpenQuestion(body, curatorId, dateOnly, note));
 
     this.rememberSendBackNote(dateOnly, note);
     const hint = repeatedSendBackHint(this.sendBackNotesToday);
@@ -988,11 +989,7 @@ export default class KtlCuratorPlugin extends Plugin {
     if (!curatorId) return;
     const revision = await this.resourceRevision(file, root);
     const now = nowIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyCorrected(fm, curatorId, now, revision);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    await this.editConcept(file, (fm) => applyCorrected(fm, curatorId, now, revision));
     await this.withTally(root, (t) => (t.corrected += 1));
     new Notice(`Recorded your correction to ${record.title}.`);
     await this.refreshAllReports();
@@ -1005,11 +1002,7 @@ export default class KtlCuratorPlugin extends Plugin {
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
     const replacement = successor ? { title: successor.title, path: toBundlePath(successor.path, root) } : undefined;
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyRetire(fm, replacement?.path);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    await this.editConcept(file, (fm) => applyRetire(fm, replacement?.path));
     const today = todayIso();
     // The log sits at the bundle's root, so its links are bundle paths.
     const bundlePath = toBundlePath(file.path, root);
@@ -1024,11 +1017,7 @@ export default class KtlCuratorPlugin extends Plugin {
 
   async later(file: TFile, root: string, staleAfter?: string): Promise<void> {
     if (this.refuseReserved(file, root)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyLater(fm, staleAfter);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    await this.editConcept(file, (fm) => applyLater(fm, staleAfter));
     // Nothing logged - a session that only deferred changed nothing worth a
     // Curation line (§6.5) - but the labels did change, so the report reruns.
     await this.refreshAllReports();

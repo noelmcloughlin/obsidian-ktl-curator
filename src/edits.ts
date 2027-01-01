@@ -12,6 +12,47 @@ export interface VerifiedEvent {
   [key: string]: unknown; // any other key an event carries is kept as written
 }
 
+/** A frontmatter line that opens a key: its indent and list marks, the key,
+ *  the value after it, and the carriage return of a Windows line ending. */
+const KEY_LINE_RE = /^(\s*(?:- )*)([^\s:]+):(?: (.*?))?(\r?)$/;
+
+/** Puts quotes around each `at:` time of a frontmatter block that Obsidian
+ *  wrote, and around a refutation's plain `reason`. Obsidian leaves the quotes
+ *  out. A YAML reader then takes the time for a date and a reason such as `no`
+ *  for a boolean, and KTL's gate refuses the concept (conventions rules 2 and
+ *  10). Every other line comes back as it is. */
+export function quoteEvents(raw: string): string {
+  let top = ""; // the top-level key the line is under
+  let textUnder = -1; // the column of a key whose value is a block of text
+  return raw
+    .split("\n")
+    .map((line) => {
+      const column = line.search(/\S/);
+      if (textUnder >= 0 && (column === -1 || column > textUnder)) return line;
+      textUnder = -1;
+      const m = line.match(KEY_LINE_RE);
+      if (!m) return line;
+      const [lead, key, value, end] = [m[1] ?? "", m[2] ?? "", m[3] ?? "", m[4] ?? ""];
+      if (!lead) top = key;
+      if (/^[|>][-+\d]*$/.test(value)) textUnder = lead.length;
+      else if (key === "at" && /^\d{4}-\d{2}-\d{2}\S*$/.test(value)) return `${lead}at: "${value}"${end}`;
+      else if (key === "reason" && top === "refuted" && /^[^"'\s]/.test(value) && !/\s#/.test(value))
+        return `${lead}reason: "${value.replace(/["\\]/g, "\\$&")}"${end}`;
+      return line;
+    })
+    .join("\n");
+}
+
+/** A person's text on one line, as a bullet and a `reason` need it: each run
+ *  of white space and control characters is one space, and the characters that
+ *  a YAML reader or KTL's gate refuses are left out. */
+export function oneLine(text: string): string {
+  return text
+    .replace(/[\p{Cs}\ufffe\uffff\u{10ffff}]/gu, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+}
+
 /** Bare `verified: {by, at}` becomes a one-element list; a missing key
  *  becomes an empty list. Never mutates an existing event: every key it
  *  carries, such as `revision`, comes through. */
@@ -119,9 +160,11 @@ const OPEN_QUESTIONS_HEADING = "## Open questions";
 const HEADING_LINE_RE = /^##\s+Open questions\s*$/;
 
 /** Appends a dated, attributed bullet under `## Open questions`, creating the
- *  heading at the end of the body if it is absent. */
+ *  heading at the end of the body if it is absent. A note typed on several
+ *  lines is one bullet, since each bullet there opens with a date and an
+ *  actor (KTL's conventions, rule 4). */
 export function appendOpenQuestion(body: string, curatorId: string, dateOnly: string, note: string): string {
-  const bullet = `- ${dateOnly}, human:${curatorId}: ${note}`;
+  const bullet = `- ${dateOnly}, human:${curatorId}: ${oneLine(note)}`;
   const lines = body.split("\n");
   const headingIdx = lines.findIndex((line) => HEADING_LINE_RE.test(line.trim()));
   if (headingIdx === -1) {
