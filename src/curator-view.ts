@@ -2,6 +2,7 @@
 // (§5.3) and the one-concept-at-a-time review card (§6).
 import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
 import { toBundlePath } from "./bundle";
+import { firstSentence, oneLine } from "./edits";
 import type KtlCuratorPlugin from "./main";
 import type { TrustRecord } from "./trust";
 import { queueReason, refutationLabel, refutationLines } from "./trust-label";
@@ -433,25 +434,43 @@ export class KtlCuratorView extends ItemView {
     });
   }
 
+  /** Asks for the note, and which of two things it says. That the concept is
+   *  wrong is a refutation, recorded with the reason the person sees here: the
+   *  note's first sentence, until they type their own. That it needs more
+   *  refutes nothing (KTL's review-session.md). */
   private promptSendBack(dialog: HTMLElement, file: TFile, record: TrustRecord, root: string) {
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-note-dialog" });
     box.createDiv({ text: "What did the source actually say? (plain prose, required)" });
     const textarea = box.createEl("textarea");
-    const go = box.createEl("button", { text: "Send back", cls: "mod-cta" });
+    box.createDiv({ text: "If the concept is wrong, the reason your refutation gives, in one sentence:" });
+    const reason = box.createEl("input", { type: "text" });
+    let typed = false;
+    textarea.addEventListener("input", () => {
+      if (!typed) reason.value = firstSentence(textarea.value);
+    });
+    reason.addEventListener("input", () => {
+      typed = reason.value !== "";
+    });
+    const row = box.createDiv({ cls: "ktl-choice-row" });
+    const wrong = row.createEl("button", { text: "It is wrong - refute it", cls: "mod-cta" });
+    const more = row.createEl("button", { text: "It needs more - only ask" });
     const error = box.createDiv({ cls: "ktl-dialog-error" });
     error.hide();
     textarea.focus();
-    go.addEventListener("click", () => {
-      const note = textarea.value.trim();
+    const send = (refutes: boolean) => {
+      const note = oneLine(textarea.value);
       if (!note) {
         error.setText("A note is required - the librarian needs to know what to re-derive.");
         error.show();
         return;
       }
-      go.disabled = true;
-      void this.plugin.sendBack(file, record, root, note).then(() => this.stopReview());
-    });
+      wrong.disabled = more.disabled = true;
+      const said = refutes ? oneLine(reason.value) || firstSentence(note) : undefined;
+      void this.plugin.sendBack(file, record, root, note, said).then(() => this.stopReview());
+    };
+    wrong.addEventListener("click", () => send(true));
+    more.addEventListener("click", () => send(false));
   }
 
   /** §6.3's second guard on "corrected": the verb is only enabled once the

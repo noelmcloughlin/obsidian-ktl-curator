@@ -53,6 +53,17 @@ export function oneLine(text: string): string {
     .trim();
 }
 
+/** The first sentence of a person's text, on one line, or all of the text
+ *  where no sentence ends in a space. The `?` of a web address ends none. */
+export function firstSentence(text: string): string {
+  let first = "";
+  for (const { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(oneLine(text))) {
+    first += segment;
+    if (segment.endsWith(" ")) break;
+  }
+  return first.trim();
+}
+
 /** Bare `verified: {by, at}` becomes a one-element list; a missing key
  *  becomes an empty list. Never mutates an existing event: every key it
  *  carries, such as `revision`, comes through. */
@@ -111,10 +122,24 @@ export function applyStaleAfter(fm: Record<string, unknown>, staleAfter: string)
 }
 
 /** Wrong - send back: content untouched, `status: draft` set (added if
- *  absent). The body edit (append the Open questions bullet) is separate -
- *  see `appendOpenQuestion`. */
-export function applySendBack(fm: Record<string, unknown>): Record<string, unknown> {
-  return { ...fm, status: "draft" };
+ *  absent). A `reason` says what the person found wrong, and their `refuted`
+ *  event then joins those the concept holds, each kept as written. Leave it
+ *  out for a note that only asks for more, which refutes nothing. The body
+ *  edit (append the Open questions bullet) is separate - see
+ *  `appendOpenQuestion`. */
+export function applySendBack(
+  fm: Record<string, unknown>,
+  curatorId: string,
+  now: string,
+  reason?: string
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...fm };
+  if (reason) {
+    const held: unknown = fm["refuted"] ?? [];
+    next["refuted"] = [...(Array.isArray(held) ? (held as unknown[]) : [held]), { by: `human:${curatorId}`, at: now, reason }];
+  }
+  next["status"] = "draft";
+  return next;
 }
 
 /** Wrong - I corrected it: `generated` is REPLACED (not appended, it records

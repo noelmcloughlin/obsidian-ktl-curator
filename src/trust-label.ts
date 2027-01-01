@@ -92,6 +92,7 @@ export function handoffLabel(
     TrustRecord,
     | "status"
     | "hasOpenQuestions"
+    | "refutations"
     | "editedSinceConfirmed"
     | "pastReview"
     | "generatedBy"
@@ -104,7 +105,12 @@ export function handoffLabel(
 ): HandoffHint | null {
   if (record.status === "deprecated") return null;
   if (record.hasOpenQuestions) {
-    const text = record.humanConfirmed ? "Reopened - a question waits for the curator" : "Has open questions - for the curator";
+    // Beside a person's refutation, the question may be that person's for the
+    // librarian or the librarian's for them, and the record does not say which.
+    const known = !record.refutations.some((e) => e.byPerson);
+    const text = record.humanConfirmed
+      ? `Reopened - a question waits${known ? " for the curator" : ""}`
+      : `Has open questions${known ? " - for the curator" : ""}`;
     return { kind: "open-questions", text };
   }
   if (record.editedSinceConfirmed === true) return { kind: "edited-since", text: "Edited since a person last confirmed it" };

@@ -966,12 +966,19 @@ export default class KtlCuratorPlugin extends Plugin {
     await this.refreshAllReports();
   }
 
-  async sendBack(file: TFile, record: TrustRecord, root: string, note: string): Promise<void> {
+  /** `reason` is what the person found wrong, and records their refutation.
+   *  A note that only asks for more comes without one. */
+  async sendBack(file: TFile, record: TrustRecord, root: string, note: string, reason?: string): Promise<void> {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
-    const dateOnly = todayIso();
-    await this.editConcept(file, applySendBack, (body) => appendOpenQuestion(body, curatorId, dateOnly, note));
+    const now = nowIso();
+    const dateOnly = now.slice(0, 10);
+    await this.editConcept(
+      file,
+      (fm) => applySendBack(fm, curatorId, now, reason),
+      (body) => appendOpenQuestion(body, curatorId, dateOnly, note)
+    );
 
     this.rememberSendBackNote(dateOnly, note);
     const hint = repeatedSendBackHint(this.sendBackNotesToday);
@@ -979,7 +986,7 @@ export default class KtlCuratorPlugin extends Plugin {
       t.sentBack += 1;
       t.repeatedSendBackNote = hint ?? undefined;
     });
-    new Notice(`Sent ${record.title} back.`);
+    new Notice(`Sent ${record.title} back, with ${reason ? "your" : "no"} refutation.`);
     await this.refreshAllReports();
   }
 

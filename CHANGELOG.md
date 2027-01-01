@@ -9,6 +9,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 ### Added
 
 - **A refutation shows beside a concept's tier, in the health line and on the review card with its reason, and puts the concept in the queue's first group.** An edit ends it, and a confirmation does not.
+- **Sending a concept back asks whether it is wrong or needs more, and records your refutation with its reason when it is wrong.**
 
 ### Changed
 

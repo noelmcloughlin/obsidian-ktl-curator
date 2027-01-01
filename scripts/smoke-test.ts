@@ -79,6 +79,7 @@ import {
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
   oneLine,
+  firstSentence,
   quoteEvents,
 } from "../src/edits";
 import { DEFAULT_SETTINGS, mergeSavedSettings } from "../src/settings-model";
@@ -880,9 +881,43 @@ section("edits.ts - Confirm", () => {
 section("edits.ts - Wrong / send back", () => {
   const fm = structuredClone(EXAMPLE_FM);
   delete (fm as Record<string, unknown>)["status"];
-  const next = applySendBack(fm);
+  const next = applySendBack(fm, "ada", "2026-09-08T14:02:00Z");
   expect("sets status: draft even if absent", next["status"] === "draft", "");
-  expect("touches nothing else", next["title"] === fm["title"] && next["id"] === fm["id"], "");
+  expect("touches nothing else", JSON.stringify({ ...next, status: undefined }) === JSON.stringify(fm), JSON.stringify(next));
+
+  const at = "2026-09-08T14:02:00Z";
+  const mine = { by: "human:ada", at, reason: "The window is 30 days." };
+  const refuted = (held: unknown, reason: string | undefined = mine.reason) => applySendBack(held === undefined ? { ...fm } : { ...fm, refuted: held }, "ada", at, reason)["refuted"];
+  const says = (name: string, got: unknown, want: unknown) => expect(name, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+  says("a reason records the person's refutation", refuted(undefined), [mine]);
+  says("beside the draft", applySendBack({ ...fm }, "ada", at, mine.reason)["status"], "draft");
+  const odd = [{ by: "human:grace", at: "soon", reason: "No.", ticket: 12 }, "see grace", { at: "2026-09-01" }];
+  const held = structuredClone(odd);
+  says("after every event the concept holds, each as written", refuted(held), [...odd, mine]);
+  says("and the list it was given is not changed", held, odd);
+  says("a bare mapping becomes the first of two", refuted(odd[0]), [odd[0], mine]);
+  says("an empty key holds no event", refuted(null), [mine]);
+  says("a note that asks for more leaves the key as it is", applySendBack({ ...fm, refuted: odd }, "ada", at)["refuted"], odd);
+  says("and adds none", "refuted" in next, false);
+
+  const record = buildTrustRecord(
+    { path: "c.md", bundleRoot: "", frontmatter: applySendBack({ ...fm }, "ada", at, mine.reason), headings: [{ level: 2, heading: "Open questions" }], mintId: (p) => p },
+    "2026-09-09T00:00:00Z"
+  );
+  says("its own report reads it", queueReason(record), "A person refuted this on 2026-09-08 · Has open questions");
+});
+
+section("edits.ts - the reason a note gives", () => {
+  const says = (name: string, note: string, want: string) => expect(name, firstSentence(note) === want, JSON.stringify(firstSentence(note)));
+  says("a note of one sentence", " The window is 30 days. ", "The window is 30 days.");
+  says("with no full stop", "the window is 30 days", "the window is 30 days");
+  says("the first of two sentences", "The window is 30 days. It was 14 until May.", "The window is 30 days.");
+  says("a question is one", "Is it 30 days? The page says so.", "Is it 30 days?");
+  says("a line break inside a sentence ends none", "The window\nis 30 days.\nIt was 14.", "The window is 30 days.");
+  says("a number, a version or a section ends none", "See sec. 4 of v1.2.3: it says 30.5 days. It was 14.", "See sec. 4 of v1.2.3: it says 30.5 days.");
+  says("nor does a web address", "https://example.org/a?b=c gives 30 days. It was 14.", "https://example.org/a?b=c gives 30 days.");
+  says("text with no space after a sentence is kept whole", "期限は30日です。概念には14日とあります。", "期限は30日です。概念には14日とあります。");
+  says("an empty note gives none", " \n ", "");
 });
 
 section("edits.ts - Wrong / corrected", () => {
@@ -1082,7 +1117,8 @@ section("edits.ts - GUARDRAIL: no verb touches a key outside its own row of §6.
 
   const cases: { verb: string; run: (fm: Record<string, unknown>) => Record<string, unknown>; allowed: string[] }[] = [
     { verb: "Confirm", run: (fm) => applyStaleAfter(applyConfirm(fm, "ada", "2026-09-08T14:00:00Z"), "2027-03-08"), allowed: ["stale_after", "status", "verified"] },
-    { verb: "Send back", run: (fm) => applySendBack(fm), allowed: ["status"] },
+    { verb: "Send back", run: (fm) => applySendBack(fm, "ada", "2026-09-08T14:00:00Z"), allowed: ["status"] },
+    { verb: "Send back as wrong", run: (fm) => applySendBack(fm, "ada", "2026-09-08T14:00:00Z", "Wrong."), allowed: ["refuted", "status"] },
     { verb: "Corrected", run: (fm) => applyCorrected(fm, "ada", "2026-09-08T14:00:00Z"), allowed: ["generated", "status", "verified"] },
     { verb: "Retire", run: (fm) => applyRetire(fm), allowed: ["status"] },
     { verb: "Retire with a successor", run: (fm) => applyRetire(fm, "services/orders-v2.md"), allowed: ["status", "superseded_by"] },
@@ -1173,6 +1209,7 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
   const base: H = {
     status: "stable",
     hasOpenQuestions: false,
+    refutations: [],
     editedSinceConfirmed: false,
     pastReview: false,
     generatedBy: null,
@@ -1234,7 +1271,8 @@ section("trust-label.ts - a refutation beside the tier", () => {
 
   says("the queue's reason is the refutation", queueReason(record({ ...confirmed, refuted: [ada] })), "A person refuted this on 2026-02-11");
   says("with another reason beside it", queueReason(record({ ...confirmed, refuted: [ada], stale_after: "2026-03-01" })), "A person refuted this on 2026-02-11 · Past its review date");
-  says("a concept a person sent back", queueReason(record({ ...confirmed, refuted: [ada], status: "draft" }, true)), "A person refuted this on 2026-02-11 · Reopened - a question waits for the curator");
+  says("a concept a person sent back", queueReason(record({ ...confirmed, refuted: [ada], status: "draft" }, true)), "A person refuted this on 2026-02-11 · Reopened - a question waits");
+  says("one that automation refuted waits for the curator", queueReason(record({ refuted: [checker], status: "draft" }, true)), "Automation refuted this on 2026-02-15 · Has open questions - for the curator");
 
   const lines = refutationLines(record({ refuted: [ada, { by: "process:checker" }, { at: "2026-02-12", reason: "No." }] }));
   expect(
