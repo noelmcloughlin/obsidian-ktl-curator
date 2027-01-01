@@ -1,5 +1,17 @@
 # Change Log
 
+## 2026-12-29
+
+* **Changed**: the pin-sync pull request is daily, not weekly, since `knowledge-sync.yaml`'s cron now runs `10 4 * * *`; the sources add `build.yml`, `lint-and-docs.yaml` and `pull_request_template.md`, already named in CONTRIBUTING.md and this playbook's own prose but missing from the list, and a checklist bullet now names the pull-request template as `CONTRIBUTING.md` does.
+* **Changed**: the gate's schedule is Monday 06:17 UTC, not 06:00, per the workflow's own cron; `lokf-check-refs` also passes `--check-ids`; the pinned `lokf[build,shacl]` floor is 0.12.0, not 0.11.0, and the locked `rust-just` is 1.60.0, not 1.59.0, per `.lokf/pyproject.toml` and `.lokf/uv.lock`, both now added to sources.
+* **Changed**: the build also needs npm, since `scripts/vendor.sh` now fetches three pinned npm packages before `scripts/prepare.sh` runs; `prepare.sh` also builds the exhibit's pages and checks every SVG it serves; and `deploy` also runs a `gh api` check that warns when a private repository's site is public, as the workflow's own header now says.
+* **Changed**: `@semantic-release/git` also commits `package-lock.json`, and the draft release also carries the build's provenance attestation, per `.releaserc.json` and `release.yml`; `changelog-release.mjs`, already named in the body, is added to sources.
+* **Changed**: names the 0.12.0 toolkit, not 0.10.0, since `.lokf/pyproject.toml`'s floor moved there; the fifteen-class count is unchanged.
+* **Changed**: names the `>=0.12.0` floor `.lokf/pyproject.toml` now pins, not `>=0.11.0`; `lokf-check-refs` also runs `--check-excerpts` and `--check-ids`, which the description had left out.
+* **Changed**: `computeHealth` produces eight counts, not seven; five partition the bundle and three (drafts, reopened, past review) overlap them, the reverse of what the concept said; `computeSuccessors`, the second pass that fills in a retired concept's successor, is now named.
+* **Changed**: `main.ts`'s re-export also names `mergeSavedSettings`, not only the type and the defaults, as its import line shows.
+* **Changed**: the sync row now says daily, matching the workflow's cron; `.release/` and the CodeQL and Scorecard workflows join the left-out-on-purpose list, found by this run's coverage sweep.
+
 ## 2026-12-14
 
 * **Changed**: the registrar gate's validate job now also checks each scheduled run's run record against `.lokf/schema/run-record.yaml`, a step `.github/workflows/knowledge-registrar.yaml` gained from the sidecar sync; and the bundle's `lokf` floor is `0.11.0`, not `0.10.0`, per `.lokf/pyproject.toml`.

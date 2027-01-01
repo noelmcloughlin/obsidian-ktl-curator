@@ -9,7 +9,7 @@ isPartOf:
   - https://w3id.org/ktl/curator/knowledge/playbooks/knowledge-sources
 generated:
   by: process:ktl-librarian
-  at: "2026-12-14T22:11:53Z"
+  at: "2026-12-29T13:42:07Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -19,9 +19,12 @@ sources:
   - resource: .lokf/scripts/knowledge-sync.sh
     title: what a sync reads, copies, adds and moves
   - resource: .github/workflows/knowledge-sync.yaml
-    title: the weekly pull request and the workflow changes it holds back
+    title: the daily pull request and the workflow changes it holds back
   - resource: scripts/smoke-test.ts
     title: the seven pure modules the smoke test runs against the fixtures
+  - resource: .github/workflows/build.yml
+  - resource: .github/workflows/lint-and-docs.yaml
+  - resource: .github/pull_request_template.md
 references:
   - https://w3id.org/ktl/curator/knowledge/references/review-session
 ---
@@ -41,6 +44,7 @@ The checklist also asks for these:
 - The `ktl==` pin in `.lokf/pyproject.toml` and the sidecar copies move together. Each day `knowledge-sync.yaml` opens one pull request that moves the pin to the newest release and copies every template that release lists over the copy here. To move sooner, run `.lokf/scripts/knowledge-sync.sh --pr <tag>`. Never move `ktl==` alone: the install step installs nothing when the two disagree.
 - A pull request whose commits would release carries the releasing type in its title (`feat:`, `fix:`, `security:`, or a breaking `!`), because a squash merge takes its subject from the title and the `plan` job refuses a mismatch.
 - CI fails an action that is not pinned to a commit. Dependabot bumps the pinned action SHAs and the npm devDependencies.
+- Keep changes focused, and say what and why: `.github/pull_request_template.md`'s checklist is the short form of this list.
 
 `.lokf/scripts/knowledge-sync.sh` makes the copies, whether `knowledge-sync.yaml` or a person runs it:
 

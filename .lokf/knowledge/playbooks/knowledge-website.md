@@ -11,6 +11,7 @@ sources:
   - resource: website/hugo.toml
   - resource: website/scripts/build.sh
   - resource: website/scripts/prepare.sh
+  - resource: website/scripts/vendor.sh
   - resource: .github/workflows/knowledge-website.yaml
   - resource: eslint.config.mts
   - resource: .markdownlint-cli2.jsonc
@@ -19,7 +20,7 @@ dependsOn:
   - https://w3id.org/ktl/curator/knowledge/references/lokf-toolkit
 generated:
   by: process:ktl-librarian
-  at: "2026-11-15T03:15:58Z"
+  at: "2026-12-29T13:42:07Z"
 status: draft
 verified:
   - by: process:ktl-librarian
@@ -48,7 +49,7 @@ verified:
 
 ## Preview it
 
-The build needs bash, git and uv, and no Node.js. Hugo and Pagefind come from PyPI, at the versions `website/pyproject.toml` names and the hashes `website/uv.lock` holds. Run these from `website/`:
+The build needs bash, git, uv and npm. Hugo and Pagefind come from PyPI, at the versions `website/pyproject.toml` names and the hashes `website/uv.lock` holds; `scripts/vendor.sh` fetches three pinned npm packages, for the graph page, Mermaid diagrams and the data pages' SQLite build, and serves each from the site rather than a CDN. Run these from `website/`:
 
 - `scripts/build.sh` writes `dist/` with its search index, then checks every link between its pages.
 
@@ -56,7 +57,7 @@ The build needs bash, git and uv, and no Node.js. Hugo and Pagefind come from Py
 
 - `scripts/build.sh preview` serves the site as it will be published, at `http://localhost:1313/`.
 
-`build.sh` runs `scripts/prepare.sh` first. It writes the four files `lokf export` writes, the schema pages LinkML's `gen-doc` writes, and the trust labels `knowledge-report.sh` prints. It runs both tools from the sidecar's own environment in `.lokf/`. Nothing the build writes is committed.
+`build.sh` runs `scripts/vendor.sh` first, then `scripts/prepare.sh`. `prepare.sh` writes the four files `lokf export` writes, the schema pages LinkML's `gen-doc` writes, and the trust labels `knowledge-report.sh` prints; it also builds the exhibit's pages and checks every SVG it serves. It runs both tools from the sidecar's own environment in `.lokf/`. Nothing the build writes is committed.
 
 ## What to edit
 
@@ -74,7 +75,7 @@ The build needs bash, git and uv, and no Node.js. Hugo and Pagefind come from Py
 
 - `build` runs Hugo, Pagefind, the lokf toolkit and the site's own code under a read-only token. It builds the site with `scripts/build.sh` and checks its links. It runs on a pull request or a push that touches the site's sources, on a weekly schedule (Mondays at 05:23 UTC) and on a run by hand. A push builds on the default branch only.
 
-- `deploy` runs harden-runner and GitHub's own deploy-pages action, and holds the Pages scopes. It runs for the default branch only, and only once the repository variable `KNOWLEDGE_WEBSITE_ENABLED` is `true`. A pull request gets the same build and no deployment.
+- `deploy` runs harden-runner, a `gh api` call that warns when a private repository's site is public, and GitHub's own deploy-pages action, and holds the Pages scopes. It runs for the default branch only, and only once the repository variable `KNOWLEDGE_WEBSITE_ENABLED` is `true`. A pull request gets the same build and no deployment.
 
 The weekly run catches what no push brings, such as the changelog's promotion, whose commit skips CI.
 
