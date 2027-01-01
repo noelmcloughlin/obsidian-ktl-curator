@@ -53,6 +53,8 @@ interface ReviewState {
 export class KtlCuratorView extends ItemView {
   plugin: KtlCuratorPlugin;
   private reviewing: ReviewState | null = null;
+  /** The reviewed file's mtime when its card was last drawn. */
+  private cardDrawnFor = 0;
   private bundleSelectorRoot: string | null = null;
   private openQuestionsCollapsed = false;
   /** The file lists that stand open, by their text. */
@@ -77,7 +79,13 @@ export class KtlCuratorView extends ItemView {
     this.render();
   }
 
+  /** A change elsewhere in the bundle leaves an open dialog as it is, since a
+   *  person may be typing in it. A change of the reviewed concept draws its
+   *  card again, so that no verdict rests on old text. */
   onReportsUpdated() {
+    const file = this.reviewing && this.app.vault.getAbstractFileByPath(this.reviewing.path);
+    const same = file instanceof TFile && file.stat.mtime === this.cardDrawnFor;
+    if (same && this.contentEl.querySelector(".ktl-dialog-host")?.hasChildNodes()) return;
     this.render();
   }
 
@@ -294,6 +302,7 @@ export class KtlCuratorView extends ItemView {
       back.addEventListener("click", () => this.stopReview());
       return;
     }
+    this.cardDrawnFor = file.stat.mtime;
     const cache = this.app.metadataCache.getFileCache(file);
     const fm = cache?.frontmatter ?? {};
 

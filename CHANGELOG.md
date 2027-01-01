@@ -21,6 +21,7 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 - **A check counts only when its time reads, and none counts beside a `generated` or `revised` whose time does not.** Such a concept reads *nobody has checked this yet*.
 - **A check counts only when its `by` names an actor, so `human:` with no id no longer reads as a person.**
 - **A check by automation that is older than the last edit no longer counts as one.** The concept reads *edited since automation last checked it* and is counted under *Nobody checked*.
+- **A note being typed on the review card stays when another file of the bundle changes.** The change drew the card again, without the open dialog.
 - **The queue no longer calls a concept a draft when it is none.** It reads *checked by automation only*.
 - **A Markdown file with no `type`, such as a folder's `README.md`, or with frontmatter that cannot be read, is no longer counted, labelled or queued as a concept.** The panel lists each kind on a line of its own.
 - **The badge's tooltip no longer says one thing twice.**
