@@ -17,13 +17,39 @@ export interface TrustLabel {
   icon: string;
 }
 
+const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** The refutation that stands on a concept, in the words of its label, or null.
+ *  A person's comes before automation's, with the day of the latest event of
+ *  that kind when one has a time. */
+export function refutationLabel(record: Pick<TrustRecord, "refutations">): string | null {
+  const byPerson = record.refutations.some((e) => e.byPerson);
+  const events = record.refutations.filter((e) => e.byPerson === byPerson);
+  if (events.length === 0) return null;
+  const day = events
+    .map((e) => e.at ?? "")
+    .sort()
+    .at(-1)
+    ?.slice(0, 10);
+  return `${byPerson ? "a person" : "automation"} refuted this${day ? ` on ${day}` : ""}`;
+}
+
+/** Each refutation that stands, for the review card: who made it, on which
+ *  day, and the reason as the file gives it. */
+export function refutationLines(record: Pick<TrustRecord, "refutations">): string[] {
+  return record.refutations.map(({ by, byPerson, at, reason }) => {
+    const who = by === null ? "an actor it does not name" : byPerson ? by.slice("human:".length) : by;
+    return `Refuted by ${who}${at ? ` on ${at.slice(0, 10)}` : ", with no time"}: ${reason ? `"${reason}"` : "no reason given"}`;
+  });
+}
+
 /** A concept's trust tier as a label. A retired status takes precedence over
  *  the check tier, since a retired concept is out of the trust ladder. A draft
  *  status does so only while no person has confirmed the concept: once a
  *  person has, a question or a send-back that sets `status: draft` reopens it,
  *  which the handoff hint says, and the rung the confirmation earned stays. */
-export function trustLabel(
-  record: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">
+function tierLabel(
+  record: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly" | "editedSinceChecked">
 ): TrustLabel {
   if (record.status === "deprecated") {
     return { tone: "retired", short: "Retired", long: "Retired (deprecated)", icon: "archive" };
@@ -37,7 +63,17 @@ export function trustLabel(
   if (record.automationOnly) {
     return { tone: "automation", short: "Automation", long: "Checked by automation only", icon: "bot" };
   }
-  return { tone: "unchecked", short: "Unchecked", long: "Nobody has checked this yet", icon: "help-circle" };
+  const long = record.editedSinceChecked ? "Edited since automation last checked it" : "Nobody has checked this yet";
+  return { tone: "unchecked", short: "Unchecked", long, icon: "help-circle" };
+}
+
+/** The tier, with a refutation that stands beside it. A refutation does not
+ *  move the tier, so the tone and the icon stay the tier's own. */
+export function trustLabel(record: Parameters<typeof tierLabel>[0] & Pick<TrustRecord, "refutations">): TrustLabel {
+  const tier = tierLabel(record);
+  const refuted = refutationLabel(record);
+  if (!refuted) return tier;
+  return { ...tier, short: `${tier.short} · Refuted`, long: `${tier.long} · ${sentence(refuted)}` };
 }
 
 export type HandoffKind = "open-questions" | "edited-since" | "past-review" | "drafted" | "confirmed" | "unchecked";
@@ -56,6 +92,7 @@ export function handoffLabel(
     TrustRecord,
     | "status"
     | "hasOpenQuestions"
+    | "refutations"
     | "editedSinceConfirmed"
     | "pastReview"
     | "generatedBy"
@@ -63,11 +100,17 @@ export function handoffLabel(
     | "confirmedBy"
     | "confirmedAt"
     | "unchecked"
+    | "editedSinceChecked"
   >
 ): HandoffHint | null {
   if (record.status === "deprecated") return null;
   if (record.hasOpenQuestions) {
-    const text = record.humanConfirmed ? "Reopened - a question waits for the curator" : "Has open questions - for the curator";
+    // Beside a person's refutation, the question may be that person's for the
+    // librarian or the librarian's for them, and the record does not say which.
+    const known = !record.refutations.some((e) => e.byPerson);
+    const text = record.humanConfirmed
+      ? `Reopened - a question waits${known ? " for the curator" : ""}`
+      : `Has open questions${known ? " - for the curator" : ""}`;
     return { kind: "open-questions", text };
   }
   if (record.editedSinceConfirmed === true) return { kind: "edited-since", text: "Edited since a person last confirmed it" };
@@ -79,6 +122,36 @@ export function handoffLabel(
     const who = record.confirmedBy.replace(/^human:/, "");
     return { kind: "confirmed", text: record.confirmedAt ? `Confirmed by ${who} on ${record.confirmedAt}` : `Confirmed by ${who}` };
   }
-  if (record.unchecked) return { kind: "unchecked", text: "Not yet checked - for the curator" };
+  if (record.unchecked) {
+    const what = record.editedSinceChecked ? "Edited since automation last checked it" : "Not yet checked";
+    return { kind: "unchecked", text: `${what} - for the curator` };
+  }
   return null;
+}
+
+/** The tooltip of a concept's badge: its tier's sentence, a refutation that
+ *  stands, then its handoff hint. Where the tier and the hint both say that
+ *  the concept is confirmed, or unchecked, the hint says more and takes the
+ *  tier's place. */
+export function badgeTooltip(record: TrustRecord): string {
+  const tier = tierLabel(record);
+  const hint = handoffLabel(record);
+  const refuted = refutationLabel(record);
+  const parts = hint?.kind === tier.tone ? [hint.text] : [tier.long, hint?.text];
+  if (refuted) parts.splice(1, 0, sentence(refuted));
+  return parts.filter((part) => part !== undefined).join(" · ");
+}
+
+/** Why a concept waits in the queue: a refutation that stands, and its handoff
+ *  hint where that is a reason as well. A queued concept with neither is one
+ *  that only automation has checked. */
+export function queueReason(record: TrustRecord): string {
+  const hint = handoffLabel(record);
+  const refuted = refutationLabel(record);
+  if (refuted) {
+    const waits = hint?.kind === "open-questions" || hint?.kind === "edited-since" || hint?.kind === "past-review";
+    return waits ? `${sentence(refuted)} · ${hint.text}` : sentence(refuted);
+  }
+  if (hint) return hint.text;
+  return record.status === "draft" ? "A draft checked by automation only" : "Checked by automation only";
 }

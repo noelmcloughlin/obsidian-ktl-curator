@@ -2,14 +2,24 @@
 // ranked "worth ten minutes today" queue. Pure: no Obsidian, no Date.now().
 // Rules verbatim from ktl-curator's references/trust-fields.md - this file
 // does not restate them, it implements them.
-import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, dirOf, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
+import { KNOWN_LOKF_TYPES, RELATION_FIELDS, classify, conceptType, dirOf, linkedBundlePaths, normalizeTypeKey, resolveRelationTarget, toBundlePath } from "./bundle";
 
 export type ConceptClass = "known" | "unknown";
 export type ConceptStatus = "stable" | "draft" | "deprecated";
 
 interface VerifiedEvent {
   by: string;
-  at: string;
+  at: string; // an instant in UTC, as `normalizeInstant` gives it
+}
+
+/** A `refuted` event that stands on a concept: its `by` and `reason` as the
+ *  file gives them, and its time as an instant in UTC. Null where the event
+ *  gives none that reads. */
+export interface Refutation {
+  by: string | null;
+  byPerson: boolean; // `by` is `human:` and an id
+  at: string | null;
+  reason: string | null;
 }
 
 export interface TrustRecord {
@@ -21,9 +31,10 @@ export interface TrustRecord {
   cls: ConceptClass;
   invalidStatus: boolean; // status present and not draft|stable|deprecated
   status: ConceptStatus;
-  humanConfirmed: boolean; // any verified[].by starts with "human:"
-  automationOnly: boolean; // verified holds events, none by a human: actor
-  unchecked: boolean; // no verified key, or one with no events
+  humanConfirmed: boolean; // a verified event that counts is by human:<id>
+  automationOnly: boolean; // one is not older than the last edit, and none is a person's
+  unchecked: boolean; // neither, or an edit whose time does not read
+  editedSinceChecked: boolean; // unchecked, though automation checked an earlier text
   /** The latest human verification's actor (raw, e.g. "human:alice") and date
    *  (YYYY-MM-DD), for the handoff hint "Confirmed by <id> on <date>". */
   confirmedBy: string | null;
@@ -31,9 +42,13 @@ export interface TrustRecord {
   /** The `generated.by` producer (e.g. "process:ktl-librarian"), for the
    *  "drafted by the librarian" handoff. */
   generatedBy: string | null;
-  /** The later of `generated.at` and `revised.at` against the latest `human:`
-   *  event, compared whole (SPEC section 8). null = can't tell. */
+  /** The later of `generated.at` (without a `generated`, the older
+   *  `timestamp`) and `revised.at` against the latest `human:` event, compared
+   *  whole (SPEC section 8). null = can't tell. */
   editedSinceConfirmed: boolean | null;
+  /** The `refuted` events that stand, in the file's order. A retired concept
+   *  has none, since no label but *retired* shows on it. */
+  refutations: Refutation[];
   pastReview: boolean;
   dueSoon: boolean;
   hasOpenQuestions: boolean;
@@ -58,6 +73,7 @@ export interface HealthCounts {
   drafts: number; // d: status draft, no human event
   reopened: number; // r: status draft on a concept a person confirmed
   pastReview: number; // e
+  refuted: number; // x
   editedSinceConfirmed: number; // f
   retired: number; // g
 }
@@ -106,26 +122,54 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Bare `verified` mapping (`verified: { by, at }`) is read as a one-element
- *  list, per trust-fields.md's parsing notes. */
+/** An actor as OKF section 7 writes one and lokf reads it: `<scheme>:<id>`, or
+ *  `<producer>/<version>` for a tool, with no space in either. */
+const ACTOR_RE = /^(?:[^\s:/]+:\S+|[^\s/]+\/[^\s/]+)$/;
+
+/** The `verified` events that count, per trust-fields.md's parsing notes: each
+ *  has a `by` that names an actor and an `at` that reads as a time, kept as an
+ *  instant in UTC. A bare `verified` mapping (`verified: { by, at }`) is a
+ *  one-element list. */
 function normalizeVerifiedList(raw: unknown): VerifiedEvent[] {
   const asEvent = (v: unknown): VerifiedEvent | null => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
     const obj = v as Record<string, unknown>;
-    const by = typeof obj["by"] === "string" ? obj["by"] : null;
-    const at = normalizeDateTime(obj["at"]);
-    if (!by) return null;
-    return { by, at: at ?? "" };
+    const by = typeof obj["by"] === "string" && ACTOR_RE.test(obj["by"]) ? obj["by"] : null;
+    const at = normalizeInstant(obj["at"]);
+    return by && at ? { by, at } : null;
   };
   if (Array.isArray(raw)) return raw.map(asEvent).filter((e): e is VerifiedEvent => e !== null);
   const single = asEvent(raw);
   return single ? [single] : [];
 }
 
-function normalizeDateTime(value: unknown): string | null {
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === "string") return value;
-  return null;
+/** Whether a frontmatter value counts as absent: no value, null, a blank
+ *  string or an empty list. */
+function isAbsent(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
+}
+
+/** A frontmatter value that is a mapping, else null. A list is none, and
+ *  neither is the Date a parser may make of a plain date. */
+function mappingOf(value: unknown): Record<string, unknown> | null {
+  const isMapping = value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+  return isMapping ? (value as Record<string, unknown>) : null;
+}
+
+/** The `refuted` events that stand, per trust-fields.md: only an edit ends
+ *  one, when it is later than the event. So an event with no time that reads
+ *  stands, and each one does beside an edit whose time does not read. An event
+ *  counts whatever its `by` holds, and a bare mapping is a one-element list. */
+function standingRefutations(raw: unknown, lastEditAt: string | null, undatedEdit: boolean): Refutation[] {
+  const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return (Array.isArray(raw) ? (raw as unknown[]) : [raw])
+    .map(mappingOf)
+    .filter((event) => event !== null)
+    .map((event) => {
+      const by = text(event["by"]);
+      return { by, byPerson: by !== null && /^human:\S+$/.test(by), at: normalizeInstant(event["at"]), reason: text(event["reason"]) };
+    })
+    .filter(({ at }) => undatedEdit || lastEditAt === null || at === null || at >= lastEditAt);
 }
 
 function isValidStatus(s: string): s is ConceptStatus {
@@ -171,48 +215,43 @@ export function buildTrustRecord(
   const today = now.slice(0, 10);
   const nowAt = normalizeInstant(now) ?? now;
 
-  const typeRaw = fm["type"];
-  const type = typeof typeRaw === "string" && typeRaw.trim() ? typeRaw.trim() : null;
+  const type = conceptType(fm);
 
   const statusRaw = fm["status"];
   const statusStr = typeof statusRaw === "string" ? statusRaw.trim() : null;
   const invalidStatus = statusStr !== null && !isValidStatus(statusStr);
   const status: ConceptStatus = statusStr && isValidStatus(statusStr) ? statusStr : "stable";
 
+  // LOKF lets a producer record a later edit as `revised.at` and leave
+  // `generated.at` alone, so the last edit is the later of the two. The older
+  // `timestamp` stands in only on a concept with no `generated`, and one that
+  // does not read as a time counts as absent. A `generated` that is no mapping
+  // records nothing, as the report and lokf read it.
+  const generated = mappingOf(fm["generated"]);
+  const generatedBy = typeof generated?.["by"] === "string" ? generated["by"] : null;
+  const generatedAt = normalizeInstant(generated ? generated["at"] : fm["timestamp"]);
+  const revisedAt = normalizeInstant(mappingOf(fm["revised"])?.["at"]);
+  const lastEditAt = [generatedAt, revisedAt].filter((t): t is string => t !== null).sort().at(-1) ?? null;
+  // An edit recorded with no time that reads may be later than any check, so
+  // no check counts.
+  const undatedEdit = (generated !== null && generatedAt === null) || (!isAbsent(fm["revised"]) && revisedAt === null);
+
   // Events decide, not the key: `verified: []` and a bare `verified:` hold
   // none, so nobody has checked, as knowledge-report.sh reads them.
-  const events = normalizeVerifiedList(fm["verified"]);
+  const events = undatedEdit ? [] : normalizeVerifiedList(fm["verified"]);
   const humanEvents = events.filter((e) => e.by.startsWith("human:"));
   const humanConfirmed = humanEvents.length > 0;
-  const automationOnly = events.length > 0 && !humanConfirmed;
-  const unchecked = events.length === 0;
-
-  const generatedRaw = fm["generated"];
-  let generatedAt: string | null = null;
-  let generatedBy: string | null = null;
-  if (generatedRaw && typeof generatedRaw === "object" && !Array.isArray(generatedRaw)) {
-    generatedAt = normalizeDateTime((generatedRaw as Record<string, unknown>)["at"]);
-    const by = (generatedRaw as Record<string, unknown>)["by"];
-    generatedBy = typeof by === "string" ? by : null;
-  }
-  const timestampRaw = fm["timestamp"];
-  if (!generatedAt && typeof timestampRaw === "string") generatedAt = timestampRaw;
-  else if (!generatedAt && timestampRaw instanceof Date) generatedAt = normalizeDateTime(timestampRaw);
-
-  // LOKF lets a producer record a later edit as `revised.at` and leave
-  // `generated.at` alone, so the last edit is the later of the two.
-  const revisedRaw = fm["revised"];
-  let revisedAt: string | null = null;
-  if (revisedRaw && typeof revisedRaw === "object" && !Array.isArray(revisedRaw)) {
-    revisedAt = normalizeDateTime((revisedRaw as Record<string, unknown>)["at"]);
-  }
-  const lastEditAt = [generatedAt, revisedAt].filter((t): t is string => !!t).sort().at(-1) ?? null;
+  // Automation's check counts only while it is not older than the last edit. A
+  // person's older one keeps a label of its own, `editedSinceConfirmed`.
+  const checked = events.some((e) => lastEditAt === null || e.at >= lastEditAt);
+  const automationOnly = !humanConfirmed && checked;
+  const unchecked = !humanConfirmed && !checked;
+  const editedSinceChecked = unchecked && events.length > 0;
 
   let editedSinceConfirmed: boolean | null = null;
   if (lastEditAt) {
     const latestHuman = humanEvents
       .map((e) => e.at)
-      .filter(Boolean)
       .sort()
       .at(-1);
     if (latestHuman) {
@@ -220,16 +259,13 @@ export function buildTrustRecord(
     }
   }
 
+  const refutations = status === "deprecated" ? [] : standingRefutations(fm["refuted"], lastEditAt, undatedEdit);
+
   // A review date is past from the instant it names, as knowledge-report.sh
   // and lokf read it, and one that does not read as a date is never fresh.
   // A null or empty value is not a review date (trust-fields.md, Datetimes).
   const staleRaw = fm["stale_after"];
-  const hasReviewDate = !(
-    staleRaw === undefined ||
-    staleRaw === null ||
-    (typeof staleRaw === "string" && !staleRaw.trim()) ||
-    (Array.isArray(staleRaw) && staleRaw.length === 0)
-  );
+  const hasReviewDate = !isAbsent(staleRaw);
   const staleAt = hasReviewDate ? normalizeInstant(staleRaw) : null;
   let pastReview = false;
   let dueSoon = false;
@@ -279,10 +315,12 @@ export function buildTrustRecord(
     humanConfirmed,
     automationOnly,
     unchecked,
+    editedSinceChecked,
     confirmedBy,
     confirmedAt,
     generatedBy,
     editedSinceConfirmed,
+    refutations,
     pastReview,
     dueSoon,
     hasOpenQuestions,
@@ -403,41 +441,59 @@ function isReplacedByTargetsOf(fm: Record<string, unknown>): unknown[] {
   return targets;
 }
 
+/** The record a `superseded_by` value names, or null: the path of a concept's
+ *  file, or an IRI, which resolves as a relation target does. */
+function supersedingRecord(
+  raw: unknown,
+  retired: TrustRecord,
+  baseIri: string | null,
+  byId: Map<string, TrustRecord>,
+  byPath: Map<string, TrustRecord>
+): TrustRecord | null {
+  if (typeof raw !== "string") return null;
+  if (resolveRelationTarget(raw, baseIri).kind !== "internal-relative") return resolveTargetRecord(raw, retired, baseIri, byId);
+  const root = retired.bundleRoot;
+  const paths = linkedBundlePaths(raw.trim(), dirOf(toBundlePath(retired.path, root)));
+  return paths.map((p) => byPath.get(root ? `${root}/${p}` : p)).find((r) => r !== undefined) ?? null;
+}
+
 /**
- * Fills in every retired record's `successor` and `successorTitle` from
- * `isReplacedBy`, the first target that names a concept; a `**Deprecation**`
- * line in `log.md` names none (SPEC 5.3). Like `computeReliedOnBy`, a second
- * pass over every record, after it.
+ * Fills in every retired record's `successor` and `successorTitle` from its
+ * `superseded_by`, or else from `isReplacedBy`: the first value that names
+ * another concept. A `**Deprecation**` line in `log.md` names none (SPEC 5.3).
+ * Like `computeReliedOnBy`, a second pass over every record, after it.
  */
 export function computeSuccessors(
   records: TrustRecord[],
   frontmatterByPath: Map<string, Record<string, unknown>>,
   baseIriByRoot: Map<string, string | null>
 ): void {
-  const byId = new Map<string, TrustRecord>();
-  for (const r of records) byId.set(r.id, r);
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const byPath = new Map(records.map((r) => [r.path, r]));
 
   for (const r of records) {
     r.successor = null;
     r.successorTitle = null;
     if (r.status !== "deprecated") continue;
     const fm = frontmatterByPath.get(r.path);
+    if (!fm) continue;
     const baseIri = baseIriByRoot.get(r.bundleRoot) ?? null;
-    const fromField = fm
-      ? isReplacedByTargetsOf(fm)
-          .map((raw) => resolveTargetRecord(raw, r, baseIri, byId))
-          .find((hit): hit is TrustRecord => hit !== null && hit !== r)
-      : undefined;
-    if (!fromField) continue;
-    r.successor = toBundlePath(fromField.path, fromField.bundleRoot);
-    r.successorTitle = fromField.title;
+    const named = [
+      ...[fm["superseded_by"]].flat().map((raw) => supersedingRecord(raw, r, baseIri, byId, byPath)),
+      ...isReplacedByTargetsOf(fm).map((raw) => resolveTargetRecord(raw, r, baseIri, byId)),
+    ];
+    const successor = named.find((hit) => hit !== null && hit !== r);
+    if (!successor) continue;
+    r.successor = toBundlePath(successor.path, successor.bundleRoot);
+    r.successorTitle = successor.title;
   }
 }
 
 /** The health counts. Confirmed by a person, edited since confirmed, checked
  *  by automation only, nobody has checked and retired partition the bundle,
- *  so those five add up to `total` (SPEC section 8). Drafts, reopened and past
- *  review overlap them. A retired concept is counted under `retired` alone. */
+ *  so those five add up to `total` (SPEC section 8). Drafts, reopened, past
+ *  review and refuted overlap them. A retired concept is counted under
+ *  `retired` alone. */
 export function computeHealth(records: TrustRecord[]): HealthCounts {
   const active = records.filter((r) => r.status !== "deprecated");
   return {
@@ -448,6 +504,7 @@ export function computeHealth(records: TrustRecord[]): HealthCounts {
     drafts: active.filter((r) => r.status === "draft" && !r.humanConfirmed).length,
     reopened: active.filter((r) => r.status === "draft" && r.humanConfirmed).length,
     pastReview: active.filter((r) => r.pastReview).length,
+    refuted: active.filter((r) => r.refutations.length > 0).length,
     editedSinceConfirmed: active.filter((r) => r.editedSinceConfirmed === true).length,
     retired: records.filter((r) => r.status === "deprecated").length,
   };
@@ -456,7 +513,11 @@ export function computeHealth(records: TrustRecord[]): HealthCounts {
 type QueueGroup = 1 | 2 | 3 | 4;
 
 function queueGroup(r: TrustRecord): QueueGroup | null {
-  if (r.pastReview || r.editedSinceConfirmed === true) return 1;
+  // A draft with an open question that a person refuted is a concept that
+  // person sent back. The librarian acts on it next, so the refutation alone
+  // does not put it in the first group.
+  const sentBack = r.status === "draft" && r.hasOpenQuestions && r.refutations.some((e) => e.byPerson);
+  if ((r.refutations.length > 0 && !sentBack) || r.pastReview || r.editedSinceConfirmed === true) return 1;
   if (r.status === "draft" && r.hasOpenQuestions) return 2;
   if (r.unchecked) return 3;
   if (r.status === "draft" || r.automationOnly) return 4;
@@ -466,7 +527,8 @@ function queueGroup(r: TrustRecord): QueueGroup | null {
 /**
  * Every concept that wants a person's attention, fully ranked per
  * trust-fields.md's §Ranking: group first, then most-relied-upon, then newest
- * `generated.at`. Retired concepts are excluded, as they are from every label.
+ * `generated.at`, then the path. Retired concepts are excluded, as they are
+ * from every label.
  *
  * The full list (rather than just the top few) is what lets the report say how
  * many more are waiting behind the queue.
@@ -482,7 +544,7 @@ export function rankQueueAll(records: TrustRecord[]): TrustRecord[] {
     if (a.r.reliedOnBy !== b.r.reliedOnBy) return b.r.reliedOnBy - a.r.reliedOnBy;
     const at = a.r.generatedAt ?? "";
     const bt = b.r.generatedAt ?? "";
-    return bt.localeCompare(at);
+    return bt.localeCompare(at) || (a.r.path < b.r.path ? -1 : 1);
   });
 
   return eligible.map((x) => x.r);

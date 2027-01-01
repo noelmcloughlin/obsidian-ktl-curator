@@ -6,28 +6,30 @@ This page lists the panel, the review card and its five verbs, the in-editor aid
 
 **The panel** opens from the status bar, the ribbon, or **Open curator panel**:
 
-- The **health line** as chips: confirmed by a person, checked by automation only, nobody's checked, drafts, reopened, past review, edited since confirmed, retired. Confirmed by a person, edited since confirmed, automation only, nobody's checked and retired add up to the total; drafts, reopened and past review overlap them. The skills' architecture page says what each label rests on, under [Trust stays visible](https://w3id.org/ktl/docs/architecture/#trust-stays-visible), and [docs/for-the-curious.md](for-the-curious.md#the-trust-labels-and-the-fields-they-come-from) gives the exact rule per label.
-- **Worth ten minutes today**: up to five concepts, ranked by what most needs a person: past its review date or edited since confirmed, then drafts with open questions, then the wholly unchecked. Within each group, the most-relied-upon concept comes first.
+- The **health line** as chips: confirmed by a person, checked by automation only, nobody's checked, drafts, reopened, past review, refuted, edited since confirmed, retired. Confirmed by a person, edited since confirmed, automation only, nobody's checked and retired add up to the total; drafts, reopened, past review and refuted overlap them. The skills' architecture page says what each label rests on, under [Trust stays visible](https://w3id.org/ktl/docs/architecture/#trust-stays-visible), and [docs/for-the-curious.md](for-the-curious.md#the-trust-labels-and-the-fields-they-come-from) gives the exact rule per label.
+- **Worth ten minutes today**: up to five concepts, ranked by what most needs a person: refuted, past its review date or edited since confirmed, then drafts with open questions, then the wholly unchecked. A concept that a person sent back waits with the drafts, since the librarian acts on it next. Within each group, the most-relied-upon concept comes first.
 - **Open questions the librarian left**: what a previous pass flagged and could not settle alone.
 - The **active note**, pinned, with its labels and a *Review this note* button.
+- **Markdown files whose frontmatter cannot be read**: shown when the bundle has any, such as a concept whose `title` holds a colon and has no quotes. None of them is counted, labelled or queued until the frontmatter is mended.
+- **Markdown files with no type, which are not concepts**: shown when the bundle has any, such as a folder's `README.md`. None of them is counted, labelled or queued. Look here for a concept that lost its `type`, or the closing `---` of its frontmatter.
 
 ## The review card
 
-**The review card** shows the evidence before the question: the source (opened side by side when it is in the vault), the claim, the concept's current labels, and then *does the source still say this?* Five buttons answer it. **Wrong - send back** has focus by default, so a stray Enter never confirms something unread.
+**The review card** shows the evidence before the question: the source (opened side by side when it is in the vault), the claim, the concept's current labels, each refutation that stands with its reason, and then *does the source still say this?* Five buttons answer it. **Wrong - send back** has focus by default, so a stray Enter never confirms something unread.
 
 | Verb | What gets written into the concept |
 | --- | --- |
 | **Confirm** | your `verified` event appended, `draft` cleared, the next review date you accepted. When the concept's `resource` is a file in the vault, the event's `revision` holds the file's `sha256:` digest, the state you were shown. A URL or a file outside the vault gets no `revision` |
-| **Wrong - send back** | `status: draft`, and your note under `## Open questions` for the librarian |
+| **Wrong - send back** | `status: draft`, and your note under `## Open questions` for the librarian. *It is wrong* also appends your `refuted` event, whose `reason` is the note's first sentence, or a shorter one you type. *It needs more* adds no event |
 | **Wrong - I corrected it** | you make the edit yourself; this records that you authored it, and confirms it, with a `revision` as for **Confirm** |
-| **Retire** | `status: deprecated`, and `isReplacedBy` when you name a successor; plus its own dated line in the bundle's `log.md`, which links the successor |
+| **Retire** | `status: deprecated`, and `superseded_by` when you name a successor, in place of any `isReplacedBy`; plus its own dated line in the bundle's `log.md`, which links the successor |
 | **Later** | keeps it a draft; a review date only if you type one |
 
-Everything but **Later** also keeps one running `**Curation**` line under today's date in the bundle's `log.md`. Beyond that the plugin writes nothing: not `type`, not a relation, not a word of body text outside `## Open questions`, and never an existing `verified` event. Each verb takes one concept and one person's answer. There is no *confirm all*. In a repository, the skills' CI gate, `knowledge-registrar.yaml`, checks on each pull request that a new confirmation is backed by that person's approval of the pull request, or by their verified signature on the commit that recorded it.
+Everything but **Later** also keeps one running `**Curation**` line under today's date in the bundle's `log.md`. Beyond that the plugin writes nothing: not `type`, not a relation, not a word of body text outside `## Open questions`, and never an existing `verified` or `refuted` event. Each verb takes one concept and one person's answer. There is no *confirm all*. In a repository, the skills' CI gate, `knowledge-registrar.yaml`, checks on each pull request that a new confirmation or refutation is backed by that person's approval of the pull request, or by their verified signature on the commit that recorded it.
 
 ## In the editor
 
-**In the editor**, a concept's frontmatter carries a small tier badge (*Confirmed*, *Automation*, *Unchecked*, *Draft*, *Retired*), and autocomplete offers the values a curator hand-types: the `human:<id>` actor, the lifecycle `status`, and dates for `at` and `stale_after`. Both work on raw frontmatter (Source mode) and switch off under *Settings → In-editor*.
+**In the editor**, a concept's frontmatter carries a small tier badge (*Confirmed*, *Automation*, *Unchecked*, *Draft*, *Retired*), which adds *Refuted* where a refutation stands. Autocomplete offers the values a curator hand-types: the `human:<id>` actor, the lifecycle `status`, and dates for `at` and `stale_after`. Both work on raw frontmatter (Source mode) and switch off under *Settings → In-editor*.
 
 ## Commands
 

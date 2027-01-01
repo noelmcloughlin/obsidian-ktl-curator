@@ -31,6 +31,7 @@ import {
   RELATION_FIELDS,
   HARDCODED_RELATION_FIELDS,
   classify,
+  conceptType,
   splitSourceLocator,
   hasUrlScheme,
   dirOf,
@@ -57,7 +58,7 @@ import {
   type HeadingLine,
   type HealthCounts,
 } from "../src/trust";
-import { trustLabel, handoffLabel } from "../src/trust-label";
+import { trustLabel, handoffLabel, badgeTooltip, queueReason, refutationLabel, refutationLines } from "../src/trust-label";
 import { detectSuggestContext, withinFrontmatter, kindForKey } from "../src/suggest-context";
 import {
   normalizeVerified,
@@ -77,6 +78,9 @@ import {
   readCurationTally,
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
+  oneLine,
+  firstSentence,
+  quoteEvents,
 } from "../src/edits";
 import { DEFAULT_SETTINGS, mergeSavedSettings } from "../src/settings-model";
 import { FIELD_ORDER, LOKF_FIELD_DOCS, resolveFieldDocs } from "../src/fields";
@@ -171,6 +175,23 @@ section("bundle.ts - frontmatter / classify / relations", () => {
   expect("resolveRelationTarget describes a mapping by shape, never [object Object]", resolveRelationTarget({}, null).raw === "<a mapping>", resolveRelationTarget({}, null).raw);
 });
 
+section("bundle.ts - a Markdown file with no type is not a concept", () => {
+  const reads = (what: string, frontmatter: Record<string, unknown>, want: string | null) =>
+    expect(`${what} ${want === null ? "makes no concept" : "makes a concept"}`, conceptType(frontmatter) === want, String(conceptType(frontmatter)));
+  reads("a class", { type: "Service" }, "Service");
+  reads("a class with spaces around it", { type: " Service " }, "Service");
+  reads("a number in quotes", { type: "42" }, "42");
+  reads("no frontmatter", {}, null);
+  reads("frontmatter without the key", { title: "Orders API", verified: [{ by: "human:alice", at: "2026-01-15" }] }, null);
+  reads("an empty type", { type: "" }, null);
+  reads("a blank type", { type: "  " }, null);
+  reads("a null type", { type: null }, null);
+  reads("a list", { type: ["Service"] }, null);
+  reads("a mapping", { type: { name: "Service" } }, null);
+  reads("a number", { type: 42 }, null);
+  reads("a boolean", { type: true }, null);
+});
+
 section("bundle.ts - source locators (§6.2)", () => {
   const cases: [string, string, string | null][] = [
     ["services/orders/openapi.yaml", "services/orders/openapi.yaml", null],
@@ -210,11 +231,10 @@ function walkMarkdown(dir: string): string[] {
   return out;
 }
 
-function parseFixture(content: string): { hasFm: boolean; data: Record<string, unknown>; body: string } {
+function parseFixture(content: string): { data: Record<string, unknown>; body: string } {
   const { hasFm, raw, body } = splitFrontmatter(content);
-  if (!hasFm) return { hasFm: false, data: {}, body };
-  const parsed = loadYaml(raw);
-  return { hasFm: true, data: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}, body };
+  const parsed = hasFm ? loadYaml(raw) : null;
+  return { data: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}, body };
 }
 
 /** Minimal heading extractor for the fixture bodies: matches Obsidian's
@@ -229,21 +249,26 @@ function extractHeadings(body: string): HeadingLine[] {
 }
 
 /** Reads a fixture bundle at `<dir>/knowledge/` the way the plugin does: one
- *  record per concept, then the two second passes (reliance, successors). */
-function loadBundle(dir: string, today: string): { records: TrustRecord[]; frontmatterByPath: Map<string, Record<string, unknown>>; bodyByPath: Map<string, string> } {
+ *  record per concept, the files that are none apart, then the two second
+ *  passes (reliance, successors). */
+function loadBundle(dir: string, today: string): { records: TrustRecord[]; notConcepts: string[]; frontmatterByPath: Map<string, Record<string, unknown>>; bodyByPath: Map<string, string> } {
   const root = join(dir, "knowledge");
   const files = walkMarkdown(root);
   const baseIri = "https://example.test/knowledge/";
   const frontmatterByPath = new Map<string, Record<string, unknown>>();
   const bodyByPath = new Map<string, string>();
   const records: TrustRecord[] = [];
+  const notConcepts: string[] = [];
 
   for (const full of files) {
     const rel = relative(dir, full).split(sep).join("/"); // "knowledge/..."
     if (isReserved(rel) !== null) continue;
     const content = readFileSync(full, "utf8");
-    const { hasFm, data, body } = parseFixture(content);
-    if (!hasFm) continue;
+    const { data, body } = parseFixture(content);
+    if (conceptType(data) === null) {
+      notConcepts.push(rel);
+      continue;
+    }
     frontmatterByPath.set(rel, data);
     bodyByPath.set(rel, body);
     const record = buildTrustRecord(
@@ -268,7 +293,7 @@ function loadBundle(dir: string, today: string): { records: TrustRecord[]; front
   const baseIriByRoot = new Map([["knowledge", baseIri]]);
   computeReliedOnBy(records, frontmatterByPath, baseIriByRoot);
   computeSuccessors(records, frontmatterByPath, baseIriByRoot);
-  return { records, frontmatterByPath, bodyByPath };
+  return { records, notConcepts, frontmatterByPath, bodyByPath };
 }
 
 function loadFixtureBundle() {
@@ -321,11 +346,12 @@ section("trust.ts - health counts: the five rungs partition the bundle, exact nu
     drafts: 2, // orders-term, other-term: draft, no human event
     reopened: 0,
     pastReview: 1, // past-review
+    refuted: 0,
     editedSinceConfirmed: 1, // edited-since-confirmed
     retired: 1, // retired-service
   };
   expect(
-    "all eight counts plus the total match the fixture exactly",
+    "every count and the total match the fixture exactly",
     JSON.stringify(health) === JSON.stringify(expected),
     `got      ${JSON.stringify(health)}\n         expected ${JSON.stringify(expected)}`
   );
@@ -397,10 +423,159 @@ section("trust.ts - the last edit is the later of generated.at and revised.at", 
   expect("a revised.at before the confirmation is not", revisedEarlier.editedSinceConfirmed === false, JSON.stringify(revisedEarlier.editedSinceConfirmed));
   const sameDay = build({ generated: { ...generated, at: "2026-01-15T14:00:00Z" }, verified: [{ by: "human:ada", at: "2026-01-15T10:00:00Z" }] });
   expect("two times are compared whole, never by day", sameDay.editedSinceConfirmed === true, "");
-  expect("generatedAt stays the tie-break time", revisedLater.generatedAt === "2026-01-01T05:00:00Z", String(revisedLater.generatedAt));
+  expect("generatedAt stays the tie-break time", revisedLater.generatedAt === "2026-01-01T05:00:00.000Z", String(revisedLater.generatedAt));
   const reopened = build({ generated, verified, status: "draft" });
   const reopenedHealth = computeHealth([reopened]);
   expect("a draft a person confirmed is reopened, not a draft", reopenedHealth.reopened === 1 && reopenedHealth.drafts === 0 && reopenedHealth.humanConfirmed === 1, JSON.stringify(reopenedHealth));
+});
+
+section("trust.ts - the older timestamp, and times that do not read", () => {
+  // trust-fields.md, parsing notes: "Missing generated" and "Only a current event sets the rung".
+  const build = (frontmatter: Record<string, unknown>): TrustRecord =>
+    buildTrustRecord(
+      { path: "knowledge/services/t.md", bundleRoot: "knowledge", frontmatter: { verified: [{ by: "human:ada", at: "2026-01-15T05:00:00Z" }], ...frontmatter }, headings: [], mintId: () => "x" },
+      TODAY
+    );
+  const reads = (name: string, want: "confirmed" | "edited since" | "nobody checked", frontmatter: Record<string, unknown>): void => {
+    const r = build(frontmatter);
+    const got = r.unchecked ? "nobody checked" : r.editedSinceConfirmed === true ? "edited since" : "confirmed";
+    expect(name, got === want, `got ${got}`);
+  };
+  const by = "process:ktl-librarian";
+  const before = "2026-01-01T05:00:00Z";
+  const after = "2026-02-01T05:00:00Z";
+
+  reads("no generated, a timestamp after the confirmation is an edit since", "edited since", { timestamp: after });
+  reads("no generated, a timestamp before the confirmation is not", "confirmed", { timestamp: before });
+  reads("a timestamp the parser made a Date reads the same", "edited since", { timestamp: new Date(after) });
+  reads("a generated that is no mapping records nothing, so the timestamp is read", "edited since", { generated: [], timestamp: after });
+  reads("a generated that is a plain date records nothing either", "confirmed", { generated: new Date(after) });
+  reads("a timestamp that does not read counts as absent", "confirmed", { timestamp: "soon" });
+  reads("an offset is converted to UTC before the two are compared", "confirmed", { timestamp: "2026-01-15T06:00:00+02:00" });
+  reads("a bare date is its day at 00:00 UTC on both sides", "confirmed", { timestamp: "2026-01-15", verified: [{ by: "human:ada", at: "2026-01-15" }] });
+  reads("beside a dated generated, a later timestamp is not read", "confirmed", { generated: { by, at: before }, timestamp: after });
+
+  reads("beside a generated with no time, a later timestamp is not read and no check counts", "nobody checked", { generated: { by }, timestamp: after });
+  reads("an earlier timestamp does not make the check count", "nobody checked", { generated: { by }, timestamp: before });
+  reads("a generated.at that does not read lets no check count", "nobody checked", { generated: { by, at: "soon" } });
+  reads("a revised with no time lets no check count", "nobody checked", { generated: { by, at: before }, revised: { by } });
+  reads("a revised that is a list lets no check count, beside a timestamp that does not read", "nobody checked", { timestamp: "soon", revised: [{ by, at: before }] });
+  for (const revised of [null, "", []]) reads(`an empty revised (${JSON.stringify(revised)}) records no edit`, "confirmed", { generated: { by, at: before }, revised });
+  reads("a check with no time zone does not read, so it does not count", "nobody checked", { timestamp: "2026-02-01T05:00:00", verified: [{ by: "human:ada", at: "2026-01-15T05:00:00" }] });
+  reads("a check with no time does not count", "nobody checked", { generated: { by, at: before }, verified: [{ by: "human:ada" }] });
+
+  const undated = build({ generated: { by }, timestamp: after });
+  expect("a check that does not count names nobody", undated.confirmedBy === null && undated.confirmedAt === null, JSON.stringify([undated.confirmedBy, undated.confirmedAt]));
+  const byProcess = build({ generated: { by }, verified: [{ by: "process:ci", at: after }] });
+  expect("automation's check does not count either", byProcess.unchecked && !byProcess.automationOnly, JSON.stringify(byProcess));
+  const health = computeHealth([undated, byProcess]);
+  expect("both are counted once, as unchecked", health.unchecked === 2 && health.humanConfirmed + health.editedSinceConfirmed + health.automationOnly === 0, JSON.stringify(health));
+  expect("both wait in the queue", rankQueue([undated, byProcess], 5).length === 2, "");
+});
+
+section("trust.ts - a check counts only when its by names an actor", () => {
+  // trust-fields.md, parsing notes: "An actor is <scheme>:<id> or <producer>/<version>, the whole value".
+  const cases: [unknown, "a person" | "automation" | "nobody"][] = [
+    ["human:ada", "a person"],
+    ["process:ktl-librarian", "automation"],
+    ["team:data", "automation"],
+    ["ktl/0.80.0", "automation"],
+    ["human:", "nobody"],
+    ["human: ada", "nobody"],
+    ["human:ada lovelace", "nobody"],
+    ["ada", "nobody"],
+    ["", "nobody"],
+    [7, "nobody"],
+  ];
+  for (const [by, want] of cases) {
+    const r = buildTrustRecord(
+      { path: "knowledge/services/a.md", bundleRoot: "knowledge", frontmatter: { verified: [{ by, at: "2026-01-15T05:00:00Z" }] }, headings: [], mintId: () => "x" },
+      TODAY
+    );
+    const got = r.humanConfirmed ? "a person" : r.automationOnly ? "automation" : "nobody";
+    expect(`by ${JSON.stringify(by)} reads as ${want}`, got === want && r.unchecked === (want === "nobody"), `got ${got}`);
+  }
+});
+
+section("trust.ts - automation's check counts only while it is not older than the last edit", () => {
+  // trust-fields.md: "Checked by automation only" and "Nobody has checked this yet".
+  const bot = (at: string) => ({ by: "process:ktl-librarian", at });
+  const [before, edit, after] = ["2026-01-09T05:00:00Z", "2026-01-10T05:00:00Z", "2026-01-11T05:00:00Z"] as const;
+  const build = (frontmatter: Record<string, unknown>): TrustRecord =>
+    buildTrustRecord({ path: "knowledge/services/a.md", bundleRoot: "knowledge", frontmatter, headings: [], mintId: () => "x" }, TODAY);
+  const reads = (name: string, want: "automation" | "edited since automation" | "nobody" | "edited since a person", frontmatter: Record<string, unknown>): void => {
+    const r = build(frontmatter);
+    const got = r.humanConfirmed ? (r.editedSinceConfirmed ? "edited since a person" : "a person") : r.automationOnly ? "automation" : r.editedSinceChecked ? "edited since automation" : "nobody";
+    expect(name, got === want && r.unchecked === (want === "edited since automation" || want === "nobody"), `got ${got}`);
+  };
+
+  reads("a check older than the edit is of an earlier text", "edited since automation", { generated: bot(edit), verified: [bot(before)] });
+  reads("a check at the instant of the edit counts", "automation", { generated: bot(edit), verified: [bot(edit)] });
+  reads("a later check beside an older one counts", "automation", { generated: bot(edit), verified: [bot(before), bot(after)] });
+  reads("a later revised.at ends the check too", "edited since automation", { generated: bot(before), revised: bot(after), verified: [bot(edit)] });
+  reads("so does an older timestamp with no generated", "edited since automation", { timestamp: edit, verified: [bot(before)] });
+  reads("with no edit recorded, every check counts", "automation", { verified: [bot(before)] });
+  reads("with no check at all, there was none to end", "nobody", { generated: bot(edit) });
+  reads("a person's older check keeps its own label beside automation's later one", "edited since a person", { generated: bot(edit), verified: [{ by: "human:ada", at: before }, bot(after)] });
+
+  const ended = build({ generated: bot(edit), verified: [bot(before)] });
+  const current = build({ generated: bot(edit), verified: [bot(after)] });
+  const health = computeHealth([current, ended]);
+  expect("it is counted as unchecked, not as automation only", health.unchecked === 1 && health.automationOnly === 1, JSON.stringify(health));
+  expect("it comes before a concept automation checked as it stands", rankQueue([current, ended], 5)[0] === ended, "");
+  expect("the tier says what became of the check", trustLabel(ended).tone === "unchecked" && trustLabel(ended).long === "Edited since automation last checked it", trustLabel(ended).long);
+  expect("so does the handoff hint", handoffLabel(ended)?.text === "Edited since automation last checked it - for the curator", String(handoffLabel(ended)?.text));
+});
+
+section("trust.ts - a refutation stands until a later edit ends it", () => {
+  const edited = { generated: { by: "process:ktl-librarian", at: "2026-02-10T10:00:00Z" } };
+  const by = (actor: unknown, at?: unknown) => ({ by: actor, ...(at === undefined ? {} : { at }), reason: "Wrong." });
+  const standing = (frontmatter: Record<string, unknown>) =>
+    buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY).refutations;
+  const count = (name: string, frontmatter: Record<string, unknown>, want: number) => {
+    const got = standing(frontmatter);
+    expect(name, got.length === want, JSON.stringify(got));
+  };
+  count("one later than the edit stands", { ...edited, refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 1);
+  count("one at the time of the edit stands", { ...edited, refuted: [by("human:ada", "2026-02-10T10:00:00Z")] }, 1);
+  count("the edit ends an earlier one", { ...edited, refuted: [by("human:ada", "2026-02-10T09:59:59Z")] }, 0);
+  count("the two times are compared as instants", { ...edited, refuted: [by("human:ada", "2026-02-10T10:30:00+02:00")] }, 0);
+  count("a later revised ends it too", { ...edited, revised: { at: "2026-02-12T10:00:00Z" }, refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 0);
+  count("so does the older timestamp, with no generated", { timestamp: "2026-02-12T10:00:00Z", refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 0);
+  count("a later confirmation does not end it", { ...edited, refuted: [by("human:ada", "2026-02-11T10:00:00Z")], verified: [{ by: "human:bob", at: "2026-02-12" }] }, 1);
+  count("one with no time stands", { ...edited, refuted: [by("human:ada")] }, 1);
+  count("one whose time does not read stands", { ...edited, refuted: [by("human:ada", "soon")] }, 1);
+  count("each one stands beside an edit whose time does not read", { generated: { by: "process:ktl-librarian", at: "soon" }, refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("though another edit has a later one", { ...edited, revised: { at: "soon" }, refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("one stands on a concept with no recorded edit", { refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("a bare mapping is one event", { ...edited, refuted: by("human:ada", "2026-02-11") }, 1);
+  count("an entry that is no mapping is none", { ...edited, refuted: ["human:ada", null, by("human:ada", "2026-02-11")] }, 1);
+  count("an empty or blank key holds none", { ...edited, refuted: [] }, 0);
+  count("a retired concept carries none", { ...edited, status: "deprecated", refuted: [by("human:ada", "2026-02-11")] }, 0);
+
+  const persons = (["human:ada", "human:", "human:ada lovelace", "ada", "process:checker", undefined] as unknown[]).map((actor) => standing({ refuted: [by(actor, "2026-02-11")] })[0]?.byPerson);
+  expect("only human: and an id is a person, and every event counts", JSON.stringify(persons) === "[true,false,false,false,false,false]", JSON.stringify(persons));
+  const kept = standing({ ...edited, refuted: [{ by: "human:ada", at: new Date("2026-02-11T10:00:00Z"), reason: " The window is 30 days. " }, { at: "soon" }] });
+  expect("an event keeps who, when and why", JSON.stringify(kept) === '[{"by":"human:ada","byPerson":true,"at":"2026-02-11T10:00:00.000Z","reason":"The window is 30 days."},{"by":null,"byPerson":false,"at":null,"reason":null}]', JSON.stringify(kept));
+});
+
+section("trust.ts - where a refutation puts a concept in the queue", () => {
+  const generated = { by: "process:ktl-librarian", at: "2026-02-10T10:00:00Z" };
+  const concept = (path: string, frontmatter: Record<string, unknown>, question = false) =>
+    buildTrustRecord({ path, bundleRoot: "", frontmatter: { type: "Reference", generated, ...frontmatter }, headings: question ? [{ level: 2, heading: "Open questions" }] : [], mintId: (p) => p }, TODAY);
+  const person = { refuted: [{ by: "human:ada", at: "2026-02-11" }] };
+  const automation = { refuted: [{ by: "process:checker", at: "2026-02-11" }] };
+  const confirmed = { verified: [{ by: "human:bob", at: "2026-02-12" }] };
+  const asked = concept("m-asked.md", { status: "draft" }, true);
+  const order = (...records: TrustRecord[]) => rankQueueAll(records).map((r) => r.path[0]).join(" ");
+  expect("a refuted concept comes before an open question, though a person confirmed it", order(asked, concept("z.md", { ...confirmed, ...person })) === "z m", "");
+  expect("so does a refuted draft with no question", order(asked, concept("z.md", { ...person, status: "draft" })) === "z m", "");
+  expect("and a draft with a question that automation refuted", order(asked, concept("z.md", { ...automation, status: "draft" }, true)) === "z m", "");
+  expect("and a refuted concept with a question that is no draft", order(asked, concept("z.md", { ...confirmed, ...person }, true)) === "z m", "");
+  expect("one that a person sent back waits with the open questions", order(concept("z.md", { ...person, status: "draft" }, true), asked) === "m z", "");
+  expect("unless it is past its review date as well", order(asked, concept("z.md", { ...person, status: "draft", stale_after: "2026-03-01" }, true)) === "z m", "");
+  expect("a refutation that an edit ended puts it nowhere", order(concept("z.md", { ...confirmed, refuted: [{ by: "human:ada", at: "2026-02-09" }] })) === "", "");
+  expect("a tie goes by the path, whatever order the scan gives", order(concept("b.md", {}), concept("c.md", {}), concept("a.md", {})) === "a b c", "");
 });
 
 section("trust.ts - a verified key with no events reads as unchecked", () => {
@@ -522,6 +697,57 @@ section("trust.ts - a concept naming itself is not relied upon by itself", () =>
   );
   computeReliedOnBy([record], fm, new Map([["", base]]));
   expect("self-reference does not inflate reliedOnBy", record.reliedOnBy === 0, String(record.reliedOnBy));
+});
+
+section("trust.ts - what replaced a retired concept", () => {
+  const base = "https://acme.example/knowledge/";
+  const live = ["x/a.md", "x/b.md", "b.md", "y/b.md", "c.md", ".trash/c.md", "x/New.md", "x/my concept.md"];
+  const successorOf = (frontmatter: Record<string, unknown>, root = "", path = "x/old.md"): string | null => {
+    const fms = new Map<string, Record<string, unknown>>(live.map((p) => [`${root}${p}`, { type: "Dataset", title: p }]));
+    fms.set(`${root}${path}`, { type: "Dataset", status: "deprecated", ...frontmatter });
+    fms.set("elsewhere/only.md", { type: "Dataset" });
+    const bundleRoot = root.replace(/\/$/, "");
+    const records = [...fms].map(([p, fm]) => buildTrustRecord({ path: p, bundleRoot, frontmatter: fm, headings: [], mintId: (q) => mintExpectedId(toBundlePath(q, bundleRoot), base) }, TODAY));
+    computeSuccessors(records, fms, new Map([[bundleRoot, base]]));
+    return records.find((r) => r.path === `${root}${path}`)!.successor;
+  };
+  const cases: [value: unknown, want: string | null][] = [
+    ["/x/a.md", "x/a.md"],
+    ["b.md", "x/b.md"],
+    ["./b.md", "x/b.md"],
+    ["../y/b.md", "y/b.md"],
+    ["c.md", "c.md"],
+    ["/c.md", "c.md"],
+    ["/b.md", "b.md"],
+    ["New.md", "x/New.md"],
+    ["new.md", null],
+    ["my%20concept.md", "x/my concept.md"],
+    ["b%2Emd?v=1#part", "x/b.md"],
+    ["b.md#part", "x/b.md"],
+    ["../../c.md", null],
+    ["../.trash/c.md", null],
+    ["b", null],
+    ["//x/a.md", null],
+    ["old.md", null],
+    ["missing.md", null],
+    [`${base}x/a`, "x/a.md"],
+    ["https://other.example/x/a", null],
+    [["missing.md", "/x/a.md"], "x/a.md"],
+    [42, null],
+    [null, null],
+  ];
+  for (const [value, want] of cases) {
+    const got = successorOf({ superseded_by: value });
+    expect(`superseded_by ${JSON.stringify(value)} names ${want ?? "nothing"}`, got === want, String(got));
+  }
+  const both = { superseded_by: "/x/a.md", isReplacedBy: [`${base}x/b`] };
+  expect("superseded_by decides over isReplacedBy", successorOf(both) === "x/a.md", String(successorOf(both)));
+  const stale = { superseded_by: "/x/gone.md", isReplacedBy: [`${base}x/b`] };
+  expect("isReplacedBy counts when superseded_by names no concept", successorOf(stale) === "x/b.md", String(successorOf(stale)));
+  expect("in a bundle that is a folder of the vault, the path is the bundle's", successorOf({ superseded_by: "/x/a.md" }, "kb/") === "x/a.md", String(successorOf({ superseded_by: "/x/a.md" }, "kb/")));
+  expect("a path does not lead out of that bundle", successorOf({ superseded_by: "../../elsewhere/only.md" }, "kb/") === null, String(successorOf({ superseded_by: "../../elsewhere/only.md" }, "kb/")));
+  expect("a concept at the bundle's root", successorOf({ superseded_by: "x/a.md" }, "", "old.md") === "x/a.md", String(successorOf({ superseded_by: "x/a.md" }, "", "old.md")));
+  expect("a live concept has no successor", successorOf({ superseded_by: "/x/a.md", status: "stable" }) === null, "");
 });
 
 section("bundle.ts - the relation fields are the pinned schema's", () => {
@@ -655,9 +881,43 @@ section("edits.ts - Confirm", () => {
 section("edits.ts - Wrong / send back", () => {
   const fm = structuredClone(EXAMPLE_FM);
   delete (fm as Record<string, unknown>)["status"];
-  const next = applySendBack(fm);
+  const next = applySendBack(fm, "ada", "2026-09-08T14:02:00Z");
   expect("sets status: draft even if absent", next["status"] === "draft", "");
-  expect("touches nothing else", next["title"] === fm["title"] && next["id"] === fm["id"], "");
+  expect("touches nothing else", JSON.stringify({ ...next, status: undefined }) === JSON.stringify(fm), JSON.stringify(next));
+
+  const at = "2026-09-08T14:02:00Z";
+  const mine = { by: "human:ada", at, reason: "The window is 30 days." };
+  const refuted = (held: unknown, reason: string | undefined = mine.reason) => applySendBack(held === undefined ? { ...fm } : { ...fm, refuted: held }, "ada", at, reason)["refuted"];
+  const says = (name: string, got: unknown, want: unknown) => expect(name, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+  says("a reason records the person's refutation", refuted(undefined), [mine]);
+  says("beside the draft", applySendBack({ ...fm }, "ada", at, mine.reason)["status"], "draft");
+  const odd = [{ by: "human:grace", at: "soon", reason: "No.", ticket: 12 }, "see grace", { at: "2026-09-01" }];
+  const held = structuredClone(odd);
+  says("after every event the concept holds, each as written", refuted(held), [...odd, mine]);
+  says("and the list it was given is not changed", held, odd);
+  says("a bare mapping becomes the first of two", refuted(odd[0]), [odd[0], mine]);
+  says("an empty key holds no event", refuted(null), [mine]);
+  says("a note that asks for more leaves the key as it is", applySendBack({ ...fm, refuted: odd }, "ada", at)["refuted"], odd);
+  says("and adds none", "refuted" in next, false);
+
+  const record = buildTrustRecord(
+    { path: "c.md", bundleRoot: "", frontmatter: applySendBack({ ...fm }, "ada", at, mine.reason), headings: [{ level: 2, heading: "Open questions" }], mintId: (p) => p },
+    "2026-09-09T00:00:00Z"
+  );
+  says("its own report reads it", queueReason(record), "A person refuted this on 2026-09-08 · Has open questions");
+});
+
+section("edits.ts - the reason a note gives", () => {
+  const says = (name: string, note: string, want: string) => expect(name, firstSentence(note) === want, JSON.stringify(firstSentence(note)));
+  says("a note of one sentence", " The window is 30 days. ", "The window is 30 days.");
+  says("with no full stop", "the window is 30 days", "the window is 30 days");
+  says("the first of two sentences", "The window is 30 days. It was 14 until May.", "The window is 30 days.");
+  says("a question is one", "Is it 30 days? The page says so.", "Is it 30 days?");
+  says("a line break inside a sentence ends none", "The window\nis 30 days.\nIt was 14.", "The window is 30 days.");
+  says("a number, a version or a section ends none", "See sec. 4 of v1.2.3: it says 30.5 days. It was 14.", "See sec. 4 of v1.2.3: it says 30.5 days.");
+  says("nor does a web address", "https://example.org/a?b=c gives 30 days. It was 14.", "https://example.org/a?b=c gives 30 days.");
+  says("text with no space after a sentence is kept whole", "期限は30日です。概念には14日とあります。", "期限は30日です。概念には14日とあります。");
+  says("an empty note gives none", " \n ", "");
 });
 
 section("edits.ts - Wrong / corrected", () => {
@@ -668,6 +928,48 @@ section("edits.ts - Wrong / corrected", () => {
   const events = next["verified"] as { by: string; at: string }[];
   expect("verified event appended, prior preserved", events.length === 2 && events[0]!.by === "process:ktl-librarian", JSON.stringify(events));
   expect("status: draft removed", !("status" in next), "");
+});
+
+// What the real Obsidian 1.13.7 writes through processFrontMatter, line by line.
+section("edits.ts - quoteEvents puts back the quotes Obsidian leaves out", () => {
+  const quoted = (name: string, raw: string, want: string) => {
+    const got = quoteEvents(raw);
+    expect(name, got === want, JSON.stringify(got));
+    expect(`${name}, and once is enough`, quoteEvents(got) === want, JSON.stringify(quoteEvents(got)));
+  };
+  quoted("the time of generated", "generated:\n  by: human:ada\n  at: 2026-09-08T14:00:00Z", 'generated:\n  by: human:ada\n  at: "2026-09-08T14:00:00Z"');
+  quoted(
+    "the time of each event of a list, whichever key comes first",
+    "verified:\n  - by: human:ada\n    at: 2026-09-08T14:00:00Z\n  - at: 2026-09-09\n    by: human:bob",
+    'verified:\n  - by: human:ada\n    at: "2026-09-08T14:00:00Z"\n  - at: "2026-09-09"\n    by: human:bob'
+  );
+  quoted("a reason", "refuted:\n  - by: human:ada\n    reason: The window is 30 days.", 'refuted:\n  - by: human:ada\n    reason: "The window is 30 days."');
+  quoted("a reason YAML would read as a boolean", "refuted:\n  - reason: no", 'refuted:\n  - reason: "no"');
+  quoted("a quote and a backslash in a reason", 'refuted:\n  - reason: The page says "30" in C:\\new.', 'refuted:\n  - reason: "The page says \\"30\\" in C:\\\\new."');
+  quoted("with Windows line endings", "generated:\r\n  at: 2026-09-08\r", 'generated:\r\n  at: "2026-09-08"\r');
+
+  const same = (name: string, raw: string) => quoted(name, raw, raw);
+  same("a time and a reason in quotes stay", "refuted:\n  - at: \"2026-09-08T14:00:00Z\"\n    reason: 'The page says \"30\": not 14.'");
+  same("a time that does not read stays", "generated:\n  at: soon");
+  same("an empty time stays", "generated:\n  at:\n  by: human:ada");
+  same("another date stays", "stale_after: 2026-09-08\ntimestamp: 2026-09-08T14:00:00Z");
+  same("a reason outside refuted stays", "excluded:\n  - resource: a.md\n    reason: Out of date.");
+  same("a comment stays one", "refuted:\n  - at: 2026-09-08 # a note\n    reason: Wrong. # a note");
+  same("a block of text stays", "description: |-\n  The line\n\n  at: 2026-09-08\ntitle: T");
+  same("a block of text under a list entry stays", "refuted:\n  - reason: |-\n      two\n      at: 2026-09-08\n    by: human:ada");
+  quoted("the time after a block of text", "refuted:\n  - reason: >\n      two\n    at: 2026-09-08", 'refuted:\n  - reason: >\n      two\n    at: "2026-09-08"');
+  quoted("a later key is not under refuted", "refuted:\n  - reason: No.\nexcluded:\n  - reason: No.", 'refuted:\n  - reason: "No."\nexcluded:\n  - reason: No.');
+});
+
+section("edits.ts - a note is one line", () => {
+  const says = (name: string, text: string, want: string) => expect(name, oneLine(text) === want, JSON.stringify(oneLine(text)));
+  says("line breaks, tabs and runs of spaces are one space", " The window\r\n\tis  30 days.\n", "The window is 30 days.");
+  says("so are the line breaks a reader does not see", "The\u0085window\u2028is\u202930 days.", "The window is 30 days.");
+  says("a control character is a space", "The window\u001b[31m is\u007f30 days.", "The window [31m is 30 days.");
+  says("characters that no YAML reader takes are left out", "30\uffff days\ud800\u{10ffff}.", "30 days.");
+  says("any other character stays", "Le café: 30 j 😀, 30\u200b d \"x\" \\d", "Le café: 30 j 😀, 30\u200b d \"x\" \\d");
+  const typed = appendOpenQuestion("Body.\n", "ada", "2026-09-08", "Two things:\n- the path\n## the limit");
+  expect("a note typed on several lines is one bullet", typed.endsWith("## Open questions\n\n- 2026-09-08, human:ada: Two things: - the path ## the limit\n"), typed);
 });
 
 section("edits.ts - revision on the person's event", () => {
@@ -703,13 +1005,13 @@ section("edits.ts - Retire", () => {
   const fm = structuredClone(EXAMPLE_FM);
   const next = applyRetire(fm);
   expect("only status changes", next["status"] === "deprecated" && next["title"] === fm["title"], JSON.stringify(next));
-  const withSuccessor = applyRetire(fm, "https://acme.example/knowledge/services/orders-v2");
-  expect("a named successor goes under isReplacedBy as a one-item list", JSON.stringify(withSuccessor["isReplacedBy"]) === JSON.stringify(["https://acme.example/knowledge/services/orders-v2"]), JSON.stringify(withSuccessor));
-  const proposed = { ...fm, isReplacedBy: ["https://acme.example/knowledge/services/agent-guess"] };
-  const replaced = applyRetire(proposed, "https://acme.example/knowledge/services/orders-v2");
-  expect("it replaces a value already there", JSON.stringify(replaced["isReplacedBy"]) === JSON.stringify(["https://acme.example/knowledge/services/orders-v2"]), JSON.stringify(replaced));
+  const withSuccessor = applyRetire(fm, "services/orders-v2.md");
+  expect("a named successor goes under superseded_by, as a path from the bundle's root", withSuccessor["superseded_by"] === "/services/orders-v2.md" && !("isReplacedBy" in withSuccessor), JSON.stringify(withSuccessor));
+  const proposed = { ...fm, isReplacedBy: ["https://acme.example/knowledge/services/agent-guess"], superseded_by: "/services/agent-guess.md" };
+  const replaced = applyRetire(proposed, "services/orders-v2.md");
+  expect("it replaces a value already there, in either field", replaced["superseded_by"] === "/services/orders-v2.md" && !("isReplacedBy" in replaced), JSON.stringify(replaced));
   const cleared = applyRetire(proposed);
-  expect("with no successor named, a value an agent proposed is removed", !("isReplacedBy" in cleared), JSON.stringify(cleared));
+  expect("with no successor named, a value an agent proposed is removed from both fields", !("superseded_by" in cleared) && !("isReplacedBy" in cleared), JSON.stringify(cleared));
 });
 
 section("edits.ts - Later", () => {
@@ -765,24 +1067,34 @@ section("edits.ts - log.md upsert", () => {
   const headingIdxOld = log.indexOf("## 2026-09-01");
   expect("newer date stays above older date (prepended)", headingIdxNew !== -1 && headingIdxOld !== -1 && headingIdxNew < headingIdxOld, log);
 
-  log = appendDeprecationLine(log, "2026-09-08", "Legacy Orders Sync", "../services/legacy-orders-sync.md", "replaced by the Orders API");
+  // The log sits at the bundle's root, so a link in it is a bundle path (SPEC 5.3).
+  log = appendDeprecationLine(log, "2026-09-08", "Legacy Orders Sync", "services/legacy-orders-sync.md", "replaced by the Orders API");
   expect(
     "deprecation line added under today's heading",
-    log.includes("* **Deprecation**: [Legacy Orders Sync](../services/legacy-orders-sync.md) retired - replaced by the Orders API."),
+    log.includes("* **Deprecation**: [Legacy Orders Sync](services/legacy-orders-sync.md) retired - replaced by the Orders API."),
     log
   );
 
   // With a successor, the line links it after "replaced by" (SPEC 5.3).
-  const linked = appendDeprecationLine("", "2026-09-08", "Old Export", "../services/old-export.md", "the nightly copy stopped", {
+  const linked = appendDeprecationLine("", "2026-09-08", "Old Export", "services/old-export.md", "the nightly copy stopped", {
     title: "Orders API",
-    path: "../services/orders-api.md",
+    path: "services/orders-api.md",
   });
   expect(
     "a successor is linked after 'replaced by'",
-    linked.includes("* **Deprecation**: [Old Export](../services/old-export.md) retired - replaced by [Orders API](../services/orders-api.md) - the nightly copy stopped."),
+    linked.includes("* **Deprecation**: [Old Export](services/old-export.md) retired - replaced by [Orders API](services/orders-api.md) - the nightly copy stopped."),
     linked
   );
 
+  for (const [reason, end] of [
+    ["the nightly copy stopped", "stopped."],
+    ["The nightly copy stopped.", "stopped."],
+    ["Who still reads it?", "it?"],
+    ["the v2.1 export replaced it", "it."],
+  ] as const) {
+    const line = appendDeprecationLine("", "2026-09-08", "Old Export", "services/old-export.md", reason).split("\n").find((l) => l.startsWith("* "));
+    expect(`the line ends once after the reason "${reason}"`, line === `* **Deprecation**: [Old Export](services/old-export.md) retired - ${reason.slice(0, reason.lastIndexOf(" "))} ${end}`, String(line));
+  }
 });
 
 section("edits.ts - GUARDRAIL: no verb touches a key outside its own row of §6.3", () => {
@@ -805,10 +1117,11 @@ section("edits.ts - GUARDRAIL: no verb touches a key outside its own row of §6.
 
   const cases: { verb: string; run: (fm: Record<string, unknown>) => Record<string, unknown>; allowed: string[] }[] = [
     { verb: "Confirm", run: (fm) => applyStaleAfter(applyConfirm(fm, "ada", "2026-09-08T14:00:00Z"), "2027-03-08"), allowed: ["stale_after", "status", "verified"] },
-    { verb: "Send back", run: (fm) => applySendBack(fm), allowed: ["status"] },
+    { verb: "Send back", run: (fm) => applySendBack(fm, "ada", "2026-09-08T14:00:00Z"), allowed: ["status"] },
+    { verb: "Send back as wrong", run: (fm) => applySendBack(fm, "ada", "2026-09-08T14:00:00Z", "Wrong."), allowed: ["refuted", "status"] },
     { verb: "Corrected", run: (fm) => applyCorrected(fm, "ada", "2026-09-08T14:00:00Z"), allowed: ["generated", "status", "verified"] },
     { verb: "Retire", run: (fm) => applyRetire(fm), allowed: ["status"] },
-    { verb: "Retire with a successor", run: (fm) => applyRetire(fm, "https://acme.example/knowledge/services/orders-v2"), allowed: ["isReplacedBy", "status"] },
+    { verb: "Retire with a successor", run: (fm) => applyRetire(fm, "services/orders-v2.md"), allowed: ["status", "superseded_by"] },
     { verb: "Later", run: (fm) => applyLater(fm, "2026-12-24"), allowed: ["stale_after", "status"] },
   ];
 
@@ -860,7 +1173,7 @@ section("edits.ts - repeated send-back hint", () => {
 // ---- trust-label.ts ----
 
 section("trust-label.ts - the shared trust-tier vocabulary", () => {
-  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel(r);
+  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel({ editedSinceChecked: false, refutations: [], ...r });
   expect("a human-confirmed stable concept reads Confirmed", label({ status: "stable", humanConfirmed: true, automationOnly: false }).tone === "confirmed", "");
   expect("verified by automation only reads Automation", label({ status: "stable", humanConfirmed: false, automationOnly: true }).tone === "automation", "");
   expect("no verified key reads Unchecked", label({ status: "stable", humanConfirmed: false, automationOnly: false }).tone === "unchecked", "");
@@ -896,6 +1209,7 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
   const base: H = {
     status: "stable",
     hasOpenQuestions: false,
+    refutations: [],
     editedSinceConfirmed: false,
     pastReview: false,
     generatedBy: null,
@@ -903,6 +1217,7 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
     confirmedBy: null,
     confirmedAt: null,
     unchecked: true,
+    editedSinceChecked: false,
   };
   expect("open questions take priority - for the curator", handoffLabel({ ...base, hasOpenQuestions: true })?.kind === "open-questions", "");
   const reopened = handoffLabel({ ...base, status: "draft", hasOpenQuestions: true, unchecked: false, humanConfirmed: true, confirmedBy: "human:alice", confirmedAt: "2026-01-15" });
@@ -914,6 +1229,71 @@ section("trust-label.ts - the handoff hint (whose turn in the loop)", () => {
   expect("a confirmed concept names who and when", c?.kind === "confirmed" && c.text === "Confirmed by alice on 2026-01-15", JSON.stringify(c));
   expect("an unchecked concept is for the curator", handoffLabel(base)?.kind === "unchecked", "");
   expect("a retired concept has no handoff", handoffLabel({ ...base, status: "deprecated" }) === null, "");
+});
+
+section("trust-label.ts - the badge's tooltip", () => {
+  const says = (name: string, frontmatter: Record<string, unknown>, want: string) => {
+    const got = badgeTooltip(buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY));
+    expect(name, got === want, got);
+  };
+  const checked = { verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }] };
+  const confirmed = { verified: [{ by: "human:ada", at: "2026-02-01" }] };
+  says("a confirmed concept: who and when", confirmed, "Confirmed by ada on 2026-02-01");
+  says("an unchecked concept: once", {}, "Not yet checked - for the curator");
+  says("one edited since automation's check: once", { ...checked, generated: { by: "process:ktl-librarian", at: "2026-03-01" } }, "Edited since automation last checked it - for the curator");
+  says("a draft nobody checked: both", { status: "draft" }, "Draft - not yet curated · Not yet checked - for the curator");
+  says("a confirmed concept past its review date: both", { ...confirmed, stale_after: "2026-03-01" }, "Confirmed by a person · Past its review date");
+  says("a concept with no hint: the label alone", checked, "Checked by automation only");
+  says("a retired concept: the label alone", { ...confirmed, status: "deprecated" }, "Retired (deprecated)");
+});
+
+section("trust-label.ts - a refutation beside the tier", () => {
+  const record = (frontmatter: Record<string, unknown>, question = false) =>
+    buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: question ? [{ level: 2, heading: "Open questions" }] : [], mintId: (p) => p }, TODAY);
+  const says = (name: string, got: string | null, want: string | null) => expect(name, got === want, String(got));
+  const ada = { by: "human:ada", at: "2026-02-11T10:00:00Z", reason: "The window is 30 days." };
+  const checker = { by: "process:checker", at: "2026-02-15T10:00:00Z" };
+  says("a person's comes before automation's, with its own day", refutationLabel(record({ refuted: [checker, ada] })), "a person refuted this on 2026-02-11");
+  says("the day is the latest of its kind", refutationLabel(record({ refuted: [{ ...ada, at: "2026-02-20" }, ada, { by: "human:bob" }] })), "a person refuted this on 2026-02-20");
+  says("with no time, no day", refutationLabel(record({ refuted: { by: "checker/1.0" } })), "automation refuted this");
+  says("with none, no words", refutationLabel(record({})), null);
+
+  const confirmed = { verified: [{ by: "human:bob", at: "2026-02-01" }] };
+  const label = trustLabel(record({ ...confirmed, refuted: [ada] }));
+  expect("the tier keeps its tone and icon", label.tone === "confirmed" && label.icon === "check-circle", JSON.stringify(label));
+  says("the badge says both", label.short, "Confirmed · Refuted");
+  says("and so does its sentence", label.long, "Confirmed by a person · A person refuted this on 2026-02-11");
+  says("a retired concept is only retired", trustLabel(record({ ...confirmed, refuted: [ada], status: "deprecated" })).short, "Retired");
+
+  says("the tooltip: who confirmed, then who refuted", badgeTooltip(record({ ...confirmed, refuted: [ada] })), "Confirmed by bob on 2026-02-01 · A person refuted this on 2026-02-11");
+  says("the tooltip: the tier, the refutation, the hint", badgeTooltip(record({ ...confirmed, refuted: [ada], stale_after: "2026-03-01" })), "Confirmed by a person · A person refuted this on 2026-02-11 · Past its review date");
+  says("the tooltip: with no hint", badgeTooltip(record({ verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }], refuted: [checker] })), "Checked by automation only · Automation refuted this on 2026-02-15");
+
+  says("the queue's reason is the refutation", queueReason(record({ ...confirmed, refuted: [ada] })), "A person refuted this on 2026-02-11");
+  says("with another reason beside it", queueReason(record({ ...confirmed, refuted: [ada], stale_after: "2026-03-01" })), "A person refuted this on 2026-02-11 · Past its review date");
+  says("a concept a person sent back", queueReason(record({ ...confirmed, refuted: [ada], status: "draft" }, true)), "A person refuted this on 2026-02-11 · Reopened - a question waits");
+  says("one that automation refuted waits for the curator", queueReason(record({ refuted: [checker], status: "draft" }, true)), "Automation refuted this on 2026-02-15 · Has open questions - for the curator");
+
+  const lines = refutationLines(record({ refuted: [ada, { by: "process:checker" }, { at: "2026-02-12", reason: "No." }] }));
+  expect(
+    "the review card quotes each one",
+    JSON.stringify(lines) === JSON.stringify(['Refuted by ada on 2026-02-11: "The window is 30 days."', "Refuted by process:checker, with no time: no reason given", 'Refuted by an actor it does not name on 2026-02-12: "No."']),
+    JSON.stringify(lines)
+  );
+});
+
+section("trust-label.ts - why a concept waits in the queue", () => {
+  const reason = (frontmatter: Record<string, unknown>): string =>
+    queueReason(buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY));
+  const checked = { verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }] };
+  const says = (name: string, got: string, want: string) => expect(name, got === want, got);
+  says("one checked by automation only is not called a draft", reason(checked), "Checked by automation only");
+  says("a draft checked by automation only is", reason({ ...checked, status: "draft" }), "A draft checked by automation only");
+  says("any other state shows its handoff hint", reason({ ...checked, stale_after: "2026-03-01" }), "Past its review date");
+
+  const queue = rankQueueAll([...loadFixtureBundle().records, ...loadBundle(CONFORMANCE_DIR, "2030-01-01").records]);
+  const wrong = queue.filter((r) => /draft/i.test(queueReason(r)) && r.status !== "draft").map((r) => r.path);
+  expect("no reason in either bundle's queue calls a concept a draft that is none", queue.length > 0 && wrong.length === 0, wrong.join(", "));
 });
 
 section("suggest-context.ts - frontmatter completion detection", () => {
@@ -1227,6 +1607,11 @@ section("edits.ts - the missing-concept placeholder is a valid draft record", ()
   expect("id is minted under base_iri", fm["id"] === "https://acme.example/knowledge/datasets/orders", String(fm["id"]));
   expect("it is a draft - nothing has been derived yet", fm["status"] === "draft", String(fm["status"]));
   expect("generated.by is the session, so the librarian may fill it", (fm["generated"] as Record<string, unknown>)?.["by"] === "process:ktl-curator", JSON.stringify(fm["generated"]));
+  for (const title of ["Limits: the daily one", "@platform", "3.10", "C# style #3", 'The "fast" \\ lane']) {
+    const named = renderMissingPlaceholder("https://acme.example/knowledge/", "Dataset", "datasets/orders", title, "ada", "2026-09-14T09:00:00Z", "2026-09-14", "Hint.");
+    const read = (loadYaml(splitFrontmatter(named).raw) as Record<string, unknown>)["title"];
+    expect(`the title reads back as typed: ${title}`, read === title, JSON.stringify(read));
+  }
   const noLogin = renderMissingPlaceholder("https://acme.example/knowledge/", "Dataset", "datasets/orders", "Orders", null, "2026-09-14T09:00:00Z", "2026-09-14", "Hint.");
   expect("with no id, the question's actor is the session too", noLogin.includes("- 2026-09-14, process:ktl-curator: reported missing."), noLogin);
 
@@ -1262,12 +1647,15 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
   interface Expected {
     health: Record<string, number>;
     labels: Record<string, string[]>;
+    refuted: Record<string, string>;
+    not_concepts: string[];
     successor: Record<string, string>;
     relied_on: Record<string, number>;
     queue: string[];
+    queue_without_refuted: string[];
   }
   const expected = JSON.parse(readFileSync(join(CONFORMANCE_DIR, "expected.json"), "utf8")) as Expected;
-  const { records } = loadBundle(CONFORMANCE_DIR, "2030-01-01");
+  const { records, notConcepts } = loadBundle(CONFORMANCE_DIR, "2030-01-01");
   const bundlePath = (r: TrustRecord) => toBundlePath(r.path, "knowledge");
 
   const health = computeHealth(records);
@@ -1279,6 +1667,7 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     drafts: health.drafts,
     reopened: health.reopened,
     past_review: health.pastReview,
+    refuted: health.refuted,
     edited_since: health.editedSinceConfirmed,
     retired: health.retired,
   };
@@ -1296,14 +1685,25 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     if (r.status === "draft") out.push(r.humanConfirmed ? "reopened" : "draft");
     if (r.pastReview) out.push("past-review");
     if (r.dueSoon) out.push("due-soon");
+    if (r.invalidStatus) out.push("other-status");
+    if (refutationLabel(r)) out.push("refuted");
     return out.sort();
   };
   expect("every concept of the fixture is read", records.length === Object.keys(expected.labels).length, `${records.length} records`);
+  const others = notConcepts.map((path) => toBundlePath(path, "knowledge"));
+  expect("the files that are not concepts match", JSON.stringify(others) === JSON.stringify(expected.not_concepts), others.join(", "));
   for (const r of records) {
     const want = (expected.labels[bundlePath(r)] ?? []).filter((l) => l !== "disputed").sort();
     const have = labelsOf(r);
     expect(`labels of ${bundlePath(r)}: ${want.join(", ")}`, JSON.stringify(have) === JSON.stringify(want), `got ${have.join(", ")}`);
   }
+
+  const refuted: Record<string, string> = {};
+  for (const r of [...records].sort((a, b) => bundlePath(a).localeCompare(bundlePath(b)))) {
+    const words = refutationLabel(r);
+    if (words) refuted[bundlePath(r)] = words;
+  }
+  expect("each refutation is worded as the skills word it", JSON.stringify(refuted) === JSON.stringify(expected.refuted), JSON.stringify(refuted));
 
   const successors: Record<string, string> = {};
   for (const r of records) if (r.successor) successors[bundlePath(r)] = r.successor;
@@ -1317,6 +1717,8 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
 
   const queue = rankQueue(records, 5).map(bundlePath);
   expect("the queue order matches", JSON.stringify(queue) === JSON.stringify(expected.queue), JSON.stringify(queue));
+  const unrefuted = rankQueue(records.filter((r) => !/\/refuted-[^/]*$/.test(r.path)), 5).map(bundlePath);
+  expect("so does the queue without the refuted cases", JSON.stringify(unrefuted) === JSON.stringify(expected.queue_without_refuted), JSON.stringify(unrefuted));
 });
 
 // ---- summary ----

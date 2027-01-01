@@ -3,6 +3,7 @@ import { App, Modal, Notice, Plugin, Setting, TFile, TFolder, type TAbstractFile
 import {
   bundleLogPath,
   bundleRootIndexPath,
+  conceptType,
   hasUrlScheme,
   hiddenRootSegment,
   isExcluded,
@@ -42,6 +43,7 @@ import {
   applySendBack,
   applyStaleAfter,
   deleteOpenQuestionsSection,
+  quoteEvents,
   readCurationTally,
   renderCurationPolicyTemplate,
   renderMissingPlaceholder,
@@ -56,7 +58,7 @@ import {
   KTL_CURATOR_ICON_SVG,
   KTL_CURATOR_VIEW_TYPE,
 } from "./curator-view";
-import { trustLabel, handoffLabel, type TrustLabel } from "./trust-label";
+import { trustLabel, badgeTooltip, type TrustLabel } from "./trust-label";
 import { lokfTrustMarkerExtension } from "./inline";
 import { KtlCuratorSuggest, type SuggestVocabulary } from "./suggest";
 import { FieldReferenceModal } from "./field-modal";
@@ -83,6 +85,10 @@ export interface BundleReport {
   queueRemaining: number;
   openQuestions: OpenQuestionEntry[];
   vocabularyIssues: { path: string; message: string }[];
+  /** The Markdown files that are no concepts, which no count above holds. */
+  notConcepts: string[];
+  /** The files whose frontmatter does not parse, which no count holds either. */
+  unreadable: string[];
   scanned: number;
   ioIssues: string[]; // misconfigured-root findings (§5.1)
   /** null = the feedback file isn't reachable from this vault (§10). */
@@ -96,6 +102,14 @@ export interface SourceResolution {
   displayPath: string;
   /** A `#fragment` / `:line` suffix, shown as a hint but stripped for opening. */
   hint: string | null;
+}
+
+/** What the scan reads of one Markdown file. */
+interface ParsedNote {
+  fm: Record<string, unknown>;
+  headings: HeadingLine[];
+  /** The file has a frontmatter block that does not parse. */
+  unreadable: boolean;
 }
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -433,13 +447,16 @@ export default class KtlCuratorPlugin extends Plugin {
   /**
    * Frontmatter and headings for one concept, from `metadataCache` alone -
    * the whole point of §5.1's zero-read scan. Returns null when the cache has
-   * no entry for the file yet (freshly created, or not indexed), which the
-   * caller fills in with a real read.
+   * no entry for the file yet (freshly created, or not indexed), or names a
+   * frontmatter block and holds nothing of it. The caller fills both in with a
+   * real read.
    */
-  private cachedConcept(file: TFile): { fm: Record<string, unknown>; headings: HeadingLine[] } | null {
+  private cachedConcept(file: TFile): ParsedNote | null {
     const cache = this.app.metadataCache.getFileCache(file);
     if (!cache) return null;
+    if (!cache.frontmatter && cache.sections?.[0]?.type === "yaml") return null;
     return {
+      unreadable: false,
       fm: cache.frontmatter ?? {},
       headings: (cache.headings ?? []).map((h) => ({ level: h.level, heading: h.heading })),
     };
@@ -448,16 +465,17 @@ export default class KtlCuratorPlugin extends Plugin {
   /** The cache-miss fallback: read and parse the file the way the cache would
    *  have. Headings are matched the same way `trust.ts` requires - a line that
    *  *is* the heading, never a mention of one in prose. */
-  private async readConcept(file: TFile): Promise<{ fm: Record<string, unknown>; headings: HeadingLine[] }> {
+  private async readConcept(file: TFile): Promise<ParsedNote> {
     const content = await this.app.vault.cachedRead(file);
     const { hasFm, raw, body } = splitFrontmatter(content);
     let fm: Record<string, unknown> = {};
+    let unreadable = false;
     if (hasFm) {
       try {
         const parsed: unknown = parseYaml(raw);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) fm = parsed as Record<string, unknown>;
       } catch {
-        fm = {};
+        unreadable = true;
       }
     }
     const headings: HeadingLine[] = [];
@@ -465,7 +483,7 @@ export default class KtlCuratorPlugin extends Plugin {
       const m = line.match(/^(#{1,6})\s+(.*\S)\s*$/);
       if (m) headings.push({ level: m[1]!.length, heading: m[2]! });
     }
-    return { fm, headings };
+    return { fm, headings, unreadable };
   }
 
   async refreshAllReports(): Promise<void> {
@@ -494,9 +512,15 @@ export default class KtlCuratorPlugin extends Plugin {
       const recordsByRootNext = new Map<string, TrustRecord[]>();
       const frontmatterByPath = new Map<string, Record<string, unknown>>();
       const vocabularyByRoot = new Map<string, { path: string; message: string }[]>();
+      const notConceptsByRoot = new Map<string, string[]>();
+      const unreadableByRoot = new Map<string, string[]>();
       const cacheMisses: { file: TFile; root: string }[] = [];
 
-      const addRecord = (file: TFile, root: string, parsed: { fm: Record<string, unknown>; headings: HeadingLine[] }) => {
+      const addRecord = (file: TFile, root: string, parsed: ParsedNote) => {
+        if (conceptType(parsed.fm) === null) {
+          (parsed.unreadable ? unreadableByRoot : notConceptsByRoot).get(root)!.push(file.path);
+          return;
+        }
         const baseIri = baseIriByRoot.get(root) ?? null;
         frontmatterByPath.set(file.path, parsed.fm);
         const record = buildTrustRecord(
@@ -525,6 +549,8 @@ export default class KtlCuratorPlugin extends Plugin {
       for (const root of roots) {
         recordsByRootNext.set(root, []);
         vocabularyByRoot.set(root, []);
+        notConceptsByRoot.set(root, []);
+        unreadableByRoot.set(root, []);
         for (const file of filesByRoot.get(root) ?? []) {
           const cached = this.cachedConcept(file);
           if (cached) addRecord(file, root, cached);
@@ -578,6 +604,8 @@ export default class KtlCuratorPlugin extends Plugin {
           queueRemaining: Math.max(0, eligible.length - queue.length),
           openQuestions,
           vocabularyIssues: vocabularyByRoot.get(root) ?? [],
+          notConcepts: (notConceptsByRoot.get(root) ?? []).sort(),
+          unreadable: (unreadableByRoot.get(root) ?? []).sort(),
           scanned: records.length,
           ioIssues: this.ioIssuesFor(root),
           feedbackCount: await this.countFeedbackEntries(),
@@ -673,12 +701,12 @@ export default class KtlCuratorPlugin extends Plugin {
     return this.settings.trustMarker;
   }
 
-  /** The trust tier and handoff hint for a note, derived live from the editor's
-   *  current text so the marker is accurate as you type, or null when it is not
-   *  a concept in a configured bundle. Headings come from the metadata cache
-   *  (stable while frontmatter is edited); the id is irrelevant to the tier and
-   *  handoff, so it isn't minted. */
-  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; handoff: string | null } | null {
+  /** The trust tier and the tooltip of a note's badge, derived live from the
+   *  editor's current text so the marker is accurate as you type, or null when
+   *  it is not a concept in a configured bundle. Headings come from the
+   *  metadata cache (stable while frontmatter is edited); the id is irrelevant
+   *  to both, so it isn't minted. */
+  trustMarkerFor(file: TFile, doc: string): { label: TrustLabel; tooltip: string } | null {
     const root = this.resolveRoot(file.path);
     if (root === null || file.extension !== "md" || isReserved(toBundlePath(file.path, root)) !== null) return null;
     const { hasFm, raw } = splitFrontmatter(doc);
@@ -690,6 +718,7 @@ export default class KtlCuratorPlugin extends Plugin {
     } catch {
       return null;
     }
+    if (conceptType(fm) === null) return null;
     const headings: HeadingLine[] = (this.app.metadataCache.getFileCache(file)?.headings ?? []).map((h) => ({
       level: h.level,
       heading: h.heading,
@@ -699,7 +728,7 @@ export default class KtlCuratorPlugin extends Plugin {
       nowIso(),
       this.settings.dueSoonDays
     );
-    return { label: trustLabel(record), handoff: handoffLabel(record)?.text ?? null };
+    return { label: trustLabel(record), tooltip: badgeTooltip(record) };
   }
 
   // ---- SuggestHost: value completions inside frontmatter (D) ----
@@ -871,15 +900,23 @@ export default class KtlCuratorPlugin extends Plugin {
   }
 
   /**
-   * A body edit, applied atomically and confined to the `## Open questions`
-   * section (§6.6): the frontmatter block is carried across verbatim, so a
-   * transform can only ever touch body text.
+   * One verb's edit of a concept. Obsidian writes the frontmatter that `edit`
+   * returns. The second write puts back the quotes Obsidian leaves out, and
+   * applies the body edit, which a verb confines to `## Open questions` (§6.6).
    */
-  private async processBody(file: TFile, transform: (body: string) => string): Promise<void> {
+  private async editConcept(
+    file: TFile,
+    edit: (fm: Record<string, unknown>) => Record<string, unknown>,
+    editBody: (body: string) => string = (body) => body
+  ): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+      const next = edit(fm);
+      Object.keys(fm).forEach((k) => delete fm[k]);
+      Object.assign(fm, next);
+    });
     await this.app.vault.process(file, (content) => {
       const { hasFm, raw, body } = splitFrontmatter(content);
-      const nextBody = transform(body);
-      return hasFm ? `---\n${raw}\n---${nextBody}` : nextBody;
+      return hasFm ? `---\n${quoteEvents(raw)}\n---${editBody(body)}` : editBody(body);
     });
   }
 
@@ -919,30 +956,29 @@ export default class KtlCuratorPlugin extends Plugin {
     if (!curatorId) return;
     const revision = await this.resourceRevision(file, root);
     const now = nowIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyStaleAfter(applyConfirm(fm, curatorId, now, revision), staleAfter);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
-    if (record.hasOpenQuestions && openQuestionsAnswered) {
-      await this.processBody(file, deleteOpenQuestionsSection);
-    }
+    await this.editConcept(
+      file,
+      (fm) => applyStaleAfter(applyConfirm(fm, curatorId, now, revision), staleAfter),
+      record.hasOpenQuestions && openQuestionsAnswered ? deleteOpenQuestionsSection : undefined
+    );
     await this.withTally(root, (t) => (t.confirmed += 1));
     new Notice(`Confirmed ${record.title}.`);
     await this.refreshAllReports();
   }
 
-  async sendBack(file: TFile, record: TrustRecord, root: string, note: string): Promise<void> {
+  /** `reason` is what the person found wrong, and records their refutation.
+   *  A note that only asks for more comes without one. */
+  async sendBack(file: TFile, record: TrustRecord, root: string, note: string, reason?: string): Promise<void> {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
-    const dateOnly = todayIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applySendBack(fm);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
-    await this.processBody(file, (body) => appendOpenQuestion(body, curatorId, dateOnly, note));
+    const now = nowIso();
+    const dateOnly = now.slice(0, 10);
+    await this.editConcept(
+      file,
+      (fm) => applySendBack(fm, curatorId, now, reason),
+      (body) => appendOpenQuestion(body, curatorId, dateOnly, note)
+    );
 
     this.rememberSendBackNote(dateOnly, note);
     const hint = repeatedSendBackHint(this.sendBackNotesToday);
@@ -950,7 +986,7 @@ export default class KtlCuratorPlugin extends Plugin {
       t.sentBack += 1;
       t.repeatedSendBackNote = hint ?? undefined;
     });
-    new Notice(`Sent ${record.title} back.`);
+    new Notice(`Sent ${record.title} back, with ${reason ? "your" : "no"} refutation.`);
     await this.refreshAllReports();
   }
 
@@ -960,34 +996,27 @@ export default class KtlCuratorPlugin extends Plugin {
     if (!curatorId) return;
     const revision = await this.resourceRevision(file, root);
     const now = nowIso();
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyCorrected(fm, curatorId, now, revision);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    await this.editConcept(file, (fm) => applyCorrected(fm, curatorId, now, revision));
     await this.withTally(root, (t) => (t.corrected += 1));
     new Notice(`Recorded your correction to ${record.title}.`);
     await this.refreshAllReports();
   }
 
-  /** Retire, with the successor the person chose, if any: its id goes under
-   *  `isReplacedBy` and its link into the Deprecation line (SPEC 5.3). */
+  /** Retire, with the successor the person chose, if any: its path goes under
+   *  `superseded_by` and its link into the Deprecation line (SPEC 5.3). */
   async retire(file: TFile, record: TrustRecord, root: string, reason: string, successor?: TrustRecord): Promise<void> {
     if (this.refuseReserved(file, root)) return;
     const curatorId = await this.ensureCuratorId();
     if (!curatorId) return;
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyRetire(fm, successor?.id);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    const replacement = successor ? { title: successor.title, path: toBundlePath(successor.path, root) } : undefined;
+    await this.editConcept(file, (fm) => applyRetire(fm, replacement?.path));
     const today = todayIso();
-    const relPath = `../${toBundlePath(file.path, root)}`;
-    const successorLink = successor ? { title: successor.title, path: `../${toBundlePath(successor.path, root)}` } : undefined;
+    // The log sits at the bundle's root, so its links are bundle paths.
+    const bundlePath = toBundlePath(file.path, root);
     await this.withTally(
       root,
       (t) => (t.retired += 1),
-      (log) => appendDeprecationLine(log, today, record.title, relPath, reason, successorLink)
+      (log) => appendDeprecationLine(log, today, record.title, bundlePath, reason, replacement)
     );
     new Notice(`Retired ${record.title}.`);
     await this.refreshAllReports();
@@ -995,11 +1024,7 @@ export default class KtlCuratorPlugin extends Plugin {
 
   async later(file: TFile, root: string, staleAfter?: string): Promise<void> {
     if (this.refuseReserved(file, root)) return;
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      const next = applyLater(fm, staleAfter);
-      Object.keys(fm).forEach((k) => delete fm[k]);
-      Object.assign(fm, next);
-    });
+    await this.editConcept(file, (fm) => applyLater(fm, staleAfter));
     // Nothing logged - a session that only deferred changed nothing worth a
     // Curation line (§6.5) - but the labels did change, so the report reruns.
     await this.refreshAllReports();

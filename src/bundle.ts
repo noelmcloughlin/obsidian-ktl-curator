@@ -246,6 +246,14 @@ export function asScalar(value: unknown): string | null {
   return null;
 }
 
+/** The `type` of a concept, or null for a Markdown file that is none: one with
+ *  no frontmatter, or with no `type` in text (OKF 0.3, section 3.2). A folder's
+ *  README.md is one such file. */
+export function conceptType(frontmatter: Record<string, unknown>): string | null {
+  const type = frontmatter["type"];
+  return typeof type === "string" && type.trim() ? type.trim() : null;
+}
+
 export function normalizeTypeKey(type: string): string {
   return type.trim().replace(/\s+/g, "").toLowerCase();
 }
@@ -298,6 +306,30 @@ export function resolveRelationTarget(raw: unknown, baseIri: string | null): Res
   let path = value;
   if (path.startsWith("./")) path = path.slice(2);
   return { raw: value, kind: "internal-relative", resolvedPath: stripFragment(path) };
+}
+
+/** A path with each `.` and `..` step taken, or null when it leaves the bundle
+ *  or passes a name that starts with a dot. */
+function insideBundle(path: string): string | null {
+  const steps: string[] = [];
+  for (const step of path.split("/")) {
+    if (step === "" || step === ".") continue;
+    if (step === "..") {
+      if (steps.pop() === undefined) return null;
+    } else if (step.startsWith(".")) return null;
+    else steps.push(step);
+  }
+  return steps.join("/");
+}
+
+/** The bundle paths a link in a concept can mean, in the order to try them
+ *  (OKF 0.3, section 6): from the bundle's root when it starts with a slash,
+ *  and else from the concept's folder, then from the root as OKF 0.2 has it. */
+export function linkedBundlePaths(link: string, conceptDir: string): string[] {
+  if (link.startsWith("//")) return [];
+  const path = (link.split(/[?#]/)[0] ?? "").replace(/%([2-6][0-9a-f]|7[0-9a-e])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  const folders = path.startsWith("/") ? [""] : [conceptDir, ""];
+  return folders.map((folder) => insideBundle(`${folder}/${path}`)).filter((p): p is string => p !== null);
 }
 
 export function mintExpectedId(vaultRelativePath: string, baseIri: string): string {

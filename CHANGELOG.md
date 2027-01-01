@@ -6,9 +6,30 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+### Added
+
+- **A refutation shows beside a concept's tier, in the health line and on the review card with its reason, and puts the concept in the queue's first group.** An edit ends it, and a confirmation does not.
+- **Sending a concept back asks whether it is wrong or needs more, and records your refutation with its reason when it is wrong.**
+
 ### Changed
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.80.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.79.0...v0.80.0).** No plugin change.
+
+### Fixed
+
+- **An older `timestamp` is the time of the last edit only on a concept with no `generated`, as the report script and lokf read it.**
+- **A check counts only when its time reads, and none counts beside a `generated` or `revised` whose time does not.** Such a concept reads *nobody has checked this yet*.
+- **A check counts only when its `by` names an actor, so `human:` with no id no longer reads as a person.**
+- **A check by automation that is older than the last edit no longer counts as one.** The concept reads *edited since automation last checked it* and is counted under *Nobody checked*.
+- **A note being typed on the review card stays when another file of the bundle changes.** The change drew the card again, without the open dialog.
+- **The queue no longer calls a concept a draft when it is none.** It reads *checked by automation only*.
+- **A Markdown file with no `type`, such as a folder's `README.md`, or with frontmatter that cannot be read, is no longer counted, labelled or queued as a concept.** The panel lists each kind on a line of its own.
+- **The badge's tooltip no longer says one thing twice.**
+- **The line that *Retire* writes in `log.md` links the concept and its successor inside the bundle, and ends in one full stop.**
+- **A retired concept's successor is read from `superseded_by`, or else from `isReplacedBy`, and *Retire* writes it as `superseded_by`, as the skills do.**
+- **Each verb writes the times of a concept in quotes, and a refutation's reason too, so that a verdict passes the gate's conventions check.** Obsidian leaves the quotes out, and the check refused every concept a verb had written to.
+- **A title with a colon no longer leaves the concept that *Record something missing* writes with frontmatter that cannot be read.**
+- **A note typed on several lines is one bullet under `## Open questions`**, where each line became a bullet of its own, which the check refuses.
 
 ## [1.8.1] - 2026-12-27
 
@@ -149,13 +170,13 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.63.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.61.0...v0.63.0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-librarian.sh`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-sync.sh`, `.lokf/justfile`, `website/astro.config.mjs`, `website/package-lock.json`, `website/package.json`, `website/scripts/markdown-ktl.mjs`, `website/scripts/sync.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.63.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/86403e6d5d927da9edfb3ab54921297103dcd0c2...0f46b8c9158e37a1c0505766b2ea79e242bcc352).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-librarian.sh`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-sync.sh`, `.lokf/justfile`, `website/astro.config.mjs`, `website/package-lock.json`, `website/package.json`, `website/scripts/markdown-ktl.mjs`, `website/scripts/sync.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
 
 ## [1.7.1] - 2026-11-02
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.61.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.59.0...v0.61.0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `.lokf/scripts/knowledge-conventions.py`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-provenance.sh`, `.lokf/scripts/knowledge-apply.py`, `.lokf/scripts/knowledge-report.sh`, `.lokf/.gitignore`, `.lokf/justfile`, `website/scripts/config.mjs`, `website/scripts/sync.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.61.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/2b9d7e05f0bc020127b3cbd2ee54dc27774b8286...86403e6d5d927da9edfb3ab54921297103dcd0c2).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `.lokf/scripts/knowledge-conventions.py`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-provenance.sh`, `.lokf/scripts/knowledge-apply.py`, `.lokf/scripts/knowledge-report.sh`, `.lokf/.gitignore`, `.lokf/justfile`, `website/scripts/config.mjs`, `website/scripts/sync.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
 
 ## [1.7.0] - 2026-10-29
 
@@ -167,13 +188,13 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.59.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.56.2...v0.59.0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `.lokf/scripts/knowledge-conventions.py`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-apply.sh`, `.lokf/scripts/knowledge-apply.py`, `.lokf/scripts/knowledge-report.sh`, `.lokf/m365/ktl-docent-m365.md`, `website/package-lock.json`, `website/package.json`, `website/scripts/config.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.59.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/332b2b3207f430a3286b38aec3cd2bc8f77b911f...2b9d7e05f0bc020127b3cbd2ee54dc27774b8286).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `.lokf/scripts/knowledge-conventions.py`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-apply.sh`, `.lokf/scripts/knowledge-apply.py`, `.lokf/scripts/knowledge-report.sh`, `.lokf/m365/ktl-docent-m365.md`, `website/package-lock.json`, `website/package.json`, `website/scripts/config.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
 
 ## [1.6.12] - 2026-10-29
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.57.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.56.2...v0.57.0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-apply.py`, `website/package-lock.json`, `website/package.json`, `website/scripts/config.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.57.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/332b2b3207f430a3286b38aec3cd2bc8f77b911f...e7ec838780e9bc436970055a3cd5a5695015def6).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-apply.py`, `website/package-lock.json`, `website/package.json`, `website/scripts/config.mjs` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
 
 ## [1.6.11] - 2026-10-27
 
@@ -185,19 +206,19 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.56.2](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.56.1...v0.56.2).** The release changed `.lokf/.gitignore` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.56.2](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/ae304cb924a0d8ffea4d04b6d737a58ee20dd3b0...332b2b3207f430a3286b38aec3cd2bc8f77b911f).** The release changed `.lokf/.gitignore` here. No plugin change.
 
 ## [1.6.9] - 2026-10-26
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.56.1](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.55.2...v0.56.1).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-sync.sh`, `website/astro.config.mjs`, `website/scripts/check-links.mjs`, `website/scripts/config.mjs`, `website/scripts/markdown-ktl.mjs`, `website/scripts/raw-html.mjs`, `website/scripts/routes.mjs`, `website/scripts/sync.mjs`, `website/src/components/ConceptCard.astro`, `website/src/components/ConceptPreviews.astro`, `website/src/components/KnowledgeGraph.astro`, `website/src/components/Mermaid.astro`, `website/src/components/Neighbourhood.astro`, `website/src/components/TrustChart.astro`, `website/src/content.config.ts`, `website/src/pages/og/[...route].ts`, `website/src/styles/catalogue.css` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.56.1](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/9b1c1fcc43e7e079facd070a1a73c0d139260339...ae304cb924a0d8ffea4d04b6d737a58ee20dd3b0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-sync.yaml`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-sync.sh`, `website/astro.config.mjs`, `website/scripts/check-links.mjs`, `website/scripts/config.mjs`, `website/scripts/markdown-ktl.mjs`, `website/scripts/raw-html.mjs`, `website/scripts/routes.mjs`, `website/scripts/sync.mjs`, `website/src/components/ConceptCard.astro`, `website/src/components/ConceptPreviews.astro`, `website/src/components/KnowledgeGraph.astro`, `website/src/components/Mermaid.astro`, `website/src/components/Neighbourhood.astro`, `website/src/components/TrustChart.astro`, `website/src/content.config.ts`, `website/src/pages/og/[...route].ts`, `website/src/styles/catalogue.css` and `.github/workflows/knowledge-website.yaml` here. No plugin change.
 
 ## [1.6.8] - 2026-10-23
 
 ### Security
 
-- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.55.2](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/600b61b91446922d12453cfbcc843a6ab86c8fd5...v0.55.2).** The release changed `.lokf/scripts/knowledge-preflight.sh` and `.lokf/scripts/knowledge-sync.sh` here.
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.55.2](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/600b61b91446922d12453cfbcc843a6ab86c8fd5...9b1c1fcc43e7e079facd070a1a73c0d139260339).** The release changed `.lokf/scripts/knowledge-preflight.sh` and `.lokf/scripts/knowledge-sync.sh` here.
 
 ## [1.6.7] - 2026-10-21
 

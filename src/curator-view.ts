@@ -1,9 +1,11 @@
 // curator-view.ts - the "Curate" side panel: the read-only trust report
 // (§5.3) and the one-concept-at-a-time review card (§6).
 import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
+import { toBundlePath } from "./bundle";
+import { firstSentence, oneLine } from "./edits";
 import type KtlCuratorPlugin from "./main";
 import type { TrustRecord } from "./trust";
-import { handoffLabel } from "./trust-label";
+import { queueReason, refutationLabel, refutationLines } from "./trust-label";
 
 export const KTL_CURATOR_VIEW_TYPE = "ktl-curator-view";
 
@@ -30,7 +32,9 @@ function labelFor(record: TrustRecord): string {
   } else {
     if (record.humanConfirmed) bits.push("confirmed by a person");
     else if (record.automationOnly) bits.push("checked by automation only");
-    else if (record.unchecked) bits.push("nobody has checked this yet");
+    else if (record.unchecked) bits.push(record.editedSinceChecked ? "edited since automation last checked it" : "nobody has checked this yet");
+    const refuted = refutationLabel(record);
+    if (refuted) bits.push(refuted);
     if (record.status === "draft") bits.push(record.humanConfirmed ? "reopened" : "draft");
     if (record.pastReview) bits.push("past its review date");
     else if (record.dueSoon) bits.push("due soon");
@@ -41,14 +45,6 @@ function labelFor(record: TrustRecord): string {
   return bits.join(" · ") || "no label yet";
 }
 
-function whyInQueue(record: TrustRecord): string {
-  if (record.pastReview) return "past its review date";
-  if (record.editedSinceConfirmed) return "edited since a person last confirmed it";
-  if (record.status === "draft" && record.hasOpenQuestions) return record.humanConfirmed ? "reopened, with open questions" : "a draft with open questions";
-  if (record.unchecked) return "nobody has checked it";
-  return "a draft checked by automation only";
-}
-
 interface ReviewState {
   path: string;
   root: string;
@@ -57,8 +53,12 @@ interface ReviewState {
 export class KtlCuratorView extends ItemView {
   plugin: KtlCuratorPlugin;
   private reviewing: ReviewState | null = null;
+  /** The reviewed file's mtime when its card was last drawn. */
+  private cardDrawnFor = 0;
   private bundleSelectorRoot: string | null = null;
   private openQuestionsCollapsed = false;
+  /** The file lists that stand open, by their text. */
+  private openLists = new Set<string>();
 
   constructor(leaf: WorkspaceLeaf, plugin: KtlCuratorPlugin) {
     super(leaf);
@@ -79,7 +79,13 @@ export class KtlCuratorView extends ItemView {
     this.render();
   }
 
+  /** A change elsewhere in the bundle leaves an open dialog as it is, since a
+   *  person may be typing in it. A change of the reviewed concept draws its
+   *  card again, so that no verdict rests on old text. */
   onReportsUpdated() {
+    const file = this.reviewing && this.app.vault.getAbstractFileByPath(this.reviewing.path);
+    const same = file instanceof TFile && file.stat.mtime === this.cardDrawnFor;
+    if (same && this.contentEl.querySelector(".ktl-dialog-host")?.hasChildNodes()) return;
     this.render();
   }
 
@@ -144,6 +150,7 @@ export class KtlCuratorView extends ItemView {
     rest.createSpan({ cls: "ktl-chip", text: `Drafts: ${report.health.drafts}` });
     rest.createSpan({ cls: "ktl-chip", text: `Reopened: ${report.health.reopened}` });
     rest.createSpan({ cls: "ktl-chip", text: `Past review: ${report.health.pastReview}` });
+    rest.createSpan({ cls: "ktl-chip", text: `Refuted: ${report.health.refuted}` });
     rest.createSpan({ cls: "ktl-chip", text: `Edited since confirmed: ${report.health.editedSinceConfirmed}` });
     rest.createSpan({ cls: "ktl-chip", text: `Retired: ${report.health.retired}` });
 
@@ -172,7 +179,7 @@ export class KtlCuratorView extends ItemView {
           evt.stopPropagation();
           this.openFile(record.path);
         });
-        card.createDiv({ cls: "ktl-queue-why", text: handoffLabel(record)?.text ?? whyInQueue(record) });
+        card.createDiv({ cls: "ktl-queue-why", text: queueReason(record) });
         card.createDiv({ cls: "ktl-queue-source", text: record.source ? record.source : "no source recorded" });
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
@@ -235,11 +242,35 @@ export class KtlCuratorView extends ItemView {
       );
     }
 
+    // The files no count holds. The second line is in the report script's words,
+    // so that a concept that lost its `type` still shows somewhere.
+    this.renderFileList(c, report.root, "Markdown files whose frontmatter cannot be read", report.unreadable);
+    this.renderFileList(c, report.root, "Markdown files with no type, which are not concepts", report.notConcepts);
+
     // What is still waiting behind the queue - not "every note not shown".
     c.createDiv({
       cls: "ktl-remaining",
       text: `${report.queueRemaining} more not yet checked. Run again anytime - every confirmation counts.`,
     });
+  }
+
+  /** A line with a count, which opens into the files it counts. None for an
+   *  empty list. */
+  private renderFileList(c: HTMLElement, root: string, text: string, paths: string[]) {
+    if (paths.length === 0) return;
+    const box = c.createEl("details", { cls: "ktl-file-list" });
+    box.open = this.openLists.has(text);
+    const summary = box.createEl("summary", { cls: "ktl-collapsible", text: `${text}: ${paths.length}` });
+    // The click comes before the list opens or closes. The `toggle` event
+    // comes too late when a refresh redraws the panel in between.
+    summary.addEventListener("click", () => {
+      if (box.open) this.openLists.delete(text);
+      else this.openLists.add(text);
+    });
+    for (const path of paths) {
+      const row = box.createDiv({ cls: "ktl-oq-row", text: toBundlePath(path, root) });
+      row.addEventListener("click", () => this.openFile(path));
+    }
   }
 
   private startReview(path: string, root: string) {
@@ -271,6 +302,7 @@ export class KtlCuratorView extends ItemView {
       back.addEventListener("click", () => this.stopReview());
       return;
     }
+    this.cardDrawnFor = file.stat.mtime;
     const cache = this.app.metadataCache.getFileCache(file);
     const fm = cache?.frontmatter ?? {};
 
@@ -340,6 +372,7 @@ export class KtlCuratorView extends ItemView {
     c.createEl("h4", { text: "Current trust" });
     const trustBox = c.createDiv({ cls: "ktl-trust" });
     trustBox.createDiv({ text: labelFor(record) });
+    for (const line of refutationLines(record)) trustBox.createDiv({ text: line });
     trustBox.createDiv({ text: `${record.reliedOnBy} other concept(s) rely on this.` });
 
     // 4. The question.
@@ -380,6 +413,9 @@ export class KtlCuratorView extends ItemView {
     const staleAfter = await this.plugin.proposeStaleAfterFor(record, root, new Date().toISOString().slice(0, 10));
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-confirm-dialog" });
+    if (record.refutations.length > 0) {
+      box.createDiv({ text: "A confirmation does not end a refutation, and the label then gives both. An edit of the concept ends it." });
+    }
     box.createDiv({ text: `Next review proposed for ${staleAfter} - edit it if that's wrong.` });
     const input = box.createEl("input", { type: "date", value: staleAfter });
 
@@ -407,25 +443,43 @@ export class KtlCuratorView extends ItemView {
     });
   }
 
+  /** Asks for the note, and which of two things it says. That the concept is
+   *  wrong is a refutation, recorded with the reason the person sees here: the
+   *  note's first sentence, until they type their own. That it needs more
+   *  refutes nothing (KTL's review-session.md). */
   private promptSendBack(dialog: HTMLElement, file: TFile, record: TrustRecord, root: string) {
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-note-dialog" });
     box.createDiv({ text: "What did the source actually say? (plain prose, required)" });
     const textarea = box.createEl("textarea");
-    const go = box.createEl("button", { text: "Send back", cls: "mod-cta" });
+    box.createDiv({ text: "If the concept is wrong, the reason your refutation gives, in one sentence:" });
+    const reason = box.createEl("input", { type: "text" });
+    let typed = false;
+    textarea.addEventListener("input", () => {
+      if (!typed) reason.value = firstSentence(textarea.value);
+    });
+    reason.addEventListener("input", () => {
+      typed = reason.value !== "";
+    });
+    const row = box.createDiv({ cls: "ktl-choice-row" });
+    const wrong = row.createEl("button", { text: "It is wrong - refute it", cls: "mod-cta" });
+    const more = row.createEl("button", { text: "It needs more - only ask" });
     const error = box.createDiv({ cls: "ktl-dialog-error" });
     error.hide();
     textarea.focus();
-    go.addEventListener("click", () => {
-      const note = textarea.value.trim();
+    const send = (refutes: boolean) => {
+      const note = oneLine(textarea.value);
       if (!note) {
         error.setText("A note is required - the librarian needs to know what to re-derive.");
         error.show();
         return;
       }
-      go.disabled = true;
-      void this.plugin.sendBack(file, record, root, note).then(() => this.stopReview());
-    });
+      wrong.disabled = more.disabled = true;
+      const said = refutes ? oneLine(reason.value) || firstSentence(note) : undefined;
+      void this.plugin.sendBack(file, record, root, note, said).then(() => this.stopReview());
+    };
+    wrong.addEventListener("click", () => send(true));
+    more.addEventListener("click", () => send(false));
   }
 
   /** §6.3's second guard on "corrected": the verb is only enabled once the
@@ -448,8 +502,8 @@ export class KtlCuratorView extends ItemView {
   }
 
   /** Asks what replaced the concept, if anything, and why it is retired. The
-   *  successor is one of the bundle's other concepts, not retired; its id goes
-   *  under `isReplacedBy` and its link into the log line (SPEC 5.3). */
+   *  successor is one of the bundle's other concepts, not retired; its path
+   *  goes under `superseded_by` and its link into the log line (SPEC 5.3). */
   private promptRetire(dialog: HTMLElement, file: TFile, record: TrustRecord, root: string) {
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-note-dialog" });

@@ -152,6 +152,7 @@
 
 .ktl-feedback,
 .ktl-vocab,
+.ktl-file-list,
 .ktl-remaining {
   color: var(--text-muted);
   margin-bottom: 6px;
