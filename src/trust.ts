@@ -12,6 +12,16 @@ interface VerifiedEvent {
   at: string; // an instant in UTC, as `normalizeInstant` gives it
 }
 
+/** A `refuted` event that stands on a concept: its `by` and `reason` as the
+ *  file gives them, and its time as an instant in UTC. Null where the event
+ *  gives none that reads. */
+export interface Refutation {
+  by: string | null;
+  byPerson: boolean; // `by` is `human:` and an id
+  at: string | null;
+  reason: string | null;
+}
+
 export interface TrustRecord {
   path: string; // vault path
   bundleRoot: string; // "" or the configured root it resolved to
@@ -36,6 +46,9 @@ export interface TrustRecord {
    *  `timestamp`) and `revised.at` against the latest `human:` event, compared
    *  whole (SPEC section 8). null = can't tell. */
   editedSinceConfirmed: boolean | null;
+  /** The `refuted` events that stand, in the file's order. A retired concept
+   *  has none, since no label but *retired* shows on it. */
+  refutations: Refutation[];
   pastReview: boolean;
   dueSoon: boolean;
   hasOpenQuestions: boolean;
@@ -60,6 +73,7 @@ export interface HealthCounts {
   drafts: number; // d: status draft, no human event
   reopened: number; // r: status draft on a concept a person confirmed
   pastReview: number; // e
+  refuted: number; // x
   editedSinceConfirmed: number; // f
   retired: number; // g
 }
@@ -140,6 +154,22 @@ function isAbsent(value: unknown): boolean {
 function mappingOf(value: unknown): Record<string, unknown> | null {
   const isMapping = value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
   return isMapping ? (value as Record<string, unknown>) : null;
+}
+
+/** The `refuted` events that stand, per trust-fields.md: only an edit ends
+ *  one, when it is later than the event. So an event with no time that reads
+ *  stands, and each one does beside an edit whose time does not read. An event
+ *  counts whatever its `by` holds, and a bare mapping is a one-element list. */
+function standingRefutations(raw: unknown, lastEditAt: string | null, undatedEdit: boolean): Refutation[] {
+  const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return (Array.isArray(raw) ? (raw as unknown[]) : [raw])
+    .map(mappingOf)
+    .filter((event) => event !== null)
+    .map((event) => {
+      const by = text(event["by"]);
+      return { by, byPerson: by !== null && /^human:\S+$/.test(by), at: normalizeInstant(event["at"]), reason: text(event["reason"]) };
+    })
+    .filter(({ at }) => undatedEdit || lastEditAt === null || at === null || at >= lastEditAt);
 }
 
 function isValidStatus(s: string): s is ConceptStatus {
@@ -229,6 +259,8 @@ export function buildTrustRecord(
     }
   }
 
+  const refutations = status === "deprecated" ? [] : standingRefutations(fm["refuted"], lastEditAt, undatedEdit);
+
   // A review date is past from the instant it names, as knowledge-report.sh
   // and lokf read it, and one that does not read as a date is never fresh.
   // A null or empty value is not a review date (trust-fields.md, Datetimes).
@@ -288,6 +320,7 @@ export function buildTrustRecord(
     confirmedAt,
     generatedBy,
     editedSinceConfirmed,
+    refutations,
     pastReview,
     dueSoon,
     hasOpenQuestions,
@@ -458,8 +491,9 @@ export function computeSuccessors(
 
 /** The health counts. Confirmed by a person, edited since confirmed, checked
  *  by automation only, nobody has checked and retired partition the bundle,
- *  so those five add up to `total` (SPEC section 8). Drafts, reopened and past
- *  review overlap them. A retired concept is counted under `retired` alone. */
+ *  so those five add up to `total` (SPEC section 8). Drafts, reopened, past
+ *  review and refuted overlap them. A retired concept is counted under
+ *  `retired` alone. */
 export function computeHealth(records: TrustRecord[]): HealthCounts {
   const active = records.filter((r) => r.status !== "deprecated");
   return {
@@ -470,6 +504,7 @@ export function computeHealth(records: TrustRecord[]): HealthCounts {
     drafts: active.filter((r) => r.status === "draft" && !r.humanConfirmed).length,
     reopened: active.filter((r) => r.status === "draft" && r.humanConfirmed).length,
     pastReview: active.filter((r) => r.pastReview).length,
+    refuted: active.filter((r) => r.refutations.length > 0).length,
     editedSinceConfirmed: active.filter((r) => r.editedSinceConfirmed === true).length,
     retired: records.filter((r) => r.status === "deprecated").length,
   };
@@ -478,7 +513,11 @@ export function computeHealth(records: TrustRecord[]): HealthCounts {
 type QueueGroup = 1 | 2 | 3 | 4;
 
 function queueGroup(r: TrustRecord): QueueGroup | null {
-  if (r.pastReview || r.editedSinceConfirmed === true) return 1;
+  // A draft with an open question that a person refuted is a concept that
+  // person sent back. The librarian acts on it next, so the refutation alone
+  // does not put it in the first group.
+  const sentBack = r.status === "draft" && r.hasOpenQuestions && r.refutations.some((e) => e.byPerson);
+  if ((r.refutations.length > 0 && !sentBack) || r.pastReview || r.editedSinceConfirmed === true) return 1;
   if (r.status === "draft" && r.hasOpenQuestions) return 2;
   if (r.unchecked) return 3;
   if (r.status === "draft" || r.automationOnly) return 4;
@@ -488,7 +527,8 @@ function queueGroup(r: TrustRecord): QueueGroup | null {
 /**
  * Every concept that wants a person's attention, fully ranked per
  * trust-fields.md's §Ranking: group first, then most-relied-upon, then newest
- * `generated.at`. Retired concepts are excluded, as they are from every label.
+ * `generated.at`, then the path. Retired concepts are excluded, as they are
+ * from every label.
  *
  * The full list (rather than just the top few) is what lets the report say how
  * many more are waiting behind the queue.
@@ -504,7 +544,7 @@ export function rankQueueAll(records: TrustRecord[]): TrustRecord[] {
     if (a.r.reliedOnBy !== b.r.reliedOnBy) return b.r.reliedOnBy - a.r.reliedOnBy;
     const at = a.r.generatedAt ?? "";
     const bt = b.r.generatedAt ?? "";
-    return bt.localeCompare(at);
+    return bt.localeCompare(at) || (a.r.path < b.r.path ? -1 : 1);
   });
 
   return eligible.map((x) => x.r);

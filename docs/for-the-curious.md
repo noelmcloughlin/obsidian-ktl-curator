@@ -13,6 +13,7 @@ Every label is arithmetic over frontmatter, computed afresh on each refresh and 
 | Nobody has checked this yet | neither of those. It reads *edited since automation last checked it* when automation checked an earlier text |
 | Still a draft | `status: draft`, and no `human:` `verified` event |
 | Reopened | `status: draft` on a concept a person confirmed; a send-back or a question set it. The confirmation still counts, so the rung stays |
+| Refuted | a `refuted` event, by a person or by automation, with no later edit of the concept. It shows beside the tier and does not move it, and a later confirmation does not end it. An event whose `at` does not read as a time stands after any edit, and so does each event beside a `generated` or `revised` without such an `at` |
 | Retired | `status: deprecated`. Counted once, then excluded from every other label and the queue. Names its successor from `superseded_by`, or else from `isReplacedBy` |
 | Edited since a person last confirmed it | `generated.at`, or a later `revised.at`, later than the newest `human:` `verified[].at`; the two times compared whole, never by day. On a concept with no `generated`, the older `timestamp` takes its place |
 | Past its review date / due soon | `stale_after` against the time now; a bare date is that day at 00:00 UTC |

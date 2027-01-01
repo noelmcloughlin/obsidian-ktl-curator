@@ -17,12 +17,38 @@ export interface TrustLabel {
   icon: string;
 }
 
+const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** The refutation that stands on a concept, in the words of its label, or null.
+ *  A person's comes before automation's, with the day of the latest event of
+ *  that kind when one has a time. */
+export function refutationLabel(record: Pick<TrustRecord, "refutations">): string | null {
+  const byPerson = record.refutations.some((e) => e.byPerson);
+  const events = record.refutations.filter((e) => e.byPerson === byPerson);
+  if (events.length === 0) return null;
+  const day = events
+    .map((e) => e.at ?? "")
+    .sort()
+    .at(-1)
+    ?.slice(0, 10);
+  return `${byPerson ? "a person" : "automation"} refuted this${day ? ` on ${day}` : ""}`;
+}
+
+/** Each refutation that stands, for the review card: who made it, on which
+ *  day, and the reason as the file gives it. */
+export function refutationLines(record: Pick<TrustRecord, "refutations">): string[] {
+  return record.refutations.map(({ by, byPerson, at, reason }) => {
+    const who = by === null ? "an actor it does not name" : byPerson ? by.slice("human:".length) : by;
+    return `Refuted by ${who}${at ? ` on ${at.slice(0, 10)}` : ", with no time"}: ${reason ? `"${reason}"` : "no reason given"}`;
+  });
+}
+
 /** A concept's trust tier as a label. A retired status takes precedence over
  *  the check tier, since a retired concept is out of the trust ladder. A draft
  *  status does so only while no person has confirmed the concept: once a
  *  person has, a question or a send-back that sets `status: draft` reopens it,
  *  which the handoff hint says, and the rung the confirmation earned stays. */
-export function trustLabel(
+function tierLabel(
   record: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly" | "editedSinceChecked">
 ): TrustLabel {
   if (record.status === "deprecated") {
@@ -39,6 +65,15 @@ export function trustLabel(
   }
   const long = record.editedSinceChecked ? "Edited since automation last checked it" : "Nobody has checked this yet";
   return { tone: "unchecked", short: "Unchecked", long, icon: "help-circle" };
+}
+
+/** The tier, with a refutation that stands beside it. A refutation does not
+ *  move the tier, so the tone and the icon stay the tier's own. */
+export function trustLabel(record: Parameters<typeof tierLabel>[0] & Pick<TrustRecord, "refutations">): TrustLabel {
+  const tier = tierLabel(record);
+  const refuted = refutationLabel(record);
+  if (!refuted) return tier;
+  return { ...tier, short: `${tier.short} · Refuted`, long: `${tier.long} · ${sentence(refuted)}` };
 }
 
 export type HandoffKind = "open-questions" | "edited-since" | "past-review" | "drafted" | "confirmed" | "unchecked";
@@ -88,20 +123,29 @@ export function handoffLabel(
   return null;
 }
 
-/** The tooltip of a concept's badge: its label's sentence, then its handoff
- *  hint. Where both say that the concept is confirmed, or unchecked, the hint
- *  says more and stands alone. */
+/** The tooltip of a concept's badge: its tier's sentence, a refutation that
+ *  stands, then its handoff hint. Where the tier and the hint both say that
+ *  the concept is confirmed, or unchecked, the hint says more and takes the
+ *  tier's place. */
 export function badgeTooltip(record: TrustRecord): string {
-  const label = trustLabel(record);
+  const tier = tierLabel(record);
   const hint = handoffLabel(record);
-  if (!hint) return label.long;
-  return hint.kind === label.tone ? hint.text : `${label.long} · ${hint.text}`;
+  const refuted = refutationLabel(record);
+  const parts = hint?.kind === tier.tone ? [hint.text] : [tier.long, hint?.text];
+  if (refuted) parts.splice(1, 0, sentence(refuted));
+  return parts.filter((part) => part !== undefined).join(" · ");
 }
 
-/** Why a concept waits in the queue: its handoff hint. A queued concept with
- *  no hint is one that only automation has checked. */
+/** Why a concept waits in the queue: a refutation that stands, and its handoff
+ *  hint where that is a reason as well. A queued concept with neither is one
+ *  that only automation has checked. */
 export function queueReason(record: TrustRecord): string {
   const hint = handoffLabel(record);
+  const refuted = refutationLabel(record);
+  if (refuted) {
+    const waits = hint?.kind === "open-questions" || hint?.kind === "edited-since" || hint?.kind === "past-review";
+    return waits ? `${sentence(refuted)} · ${hint.text}` : sentence(refuted);
+  }
   if (hint) return hint.text;
   return record.status === "draft" ? "A draft checked by automation only" : "Checked by automation only";
 }

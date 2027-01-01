@@ -4,7 +4,7 @@ import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
 import { toBundlePath } from "./bundle";
 import type KtlCuratorPlugin from "./main";
 import type { TrustRecord } from "./trust";
-import { queueReason } from "./trust-label";
+import { queueReason, refutationLabel, refutationLines } from "./trust-label";
 
 export const KTL_CURATOR_VIEW_TYPE = "ktl-curator-view";
 
@@ -32,6 +32,8 @@ function labelFor(record: TrustRecord): string {
     if (record.humanConfirmed) bits.push("confirmed by a person");
     else if (record.automationOnly) bits.push("checked by automation only");
     else if (record.unchecked) bits.push(record.editedSinceChecked ? "edited since automation last checked it" : "nobody has checked this yet");
+    const refuted = refutationLabel(record);
+    if (refuted) bits.push(refuted);
     if (record.status === "draft") bits.push(record.humanConfirmed ? "reopened" : "draft");
     if (record.pastReview) bits.push("past its review date");
     else if (record.dueSoon) bits.push("due soon");
@@ -139,6 +141,7 @@ export class KtlCuratorView extends ItemView {
     rest.createSpan({ cls: "ktl-chip", text: `Drafts: ${report.health.drafts}` });
     rest.createSpan({ cls: "ktl-chip", text: `Reopened: ${report.health.reopened}` });
     rest.createSpan({ cls: "ktl-chip", text: `Past review: ${report.health.pastReview}` });
+    rest.createSpan({ cls: "ktl-chip", text: `Refuted: ${report.health.refuted}` });
     rest.createSpan({ cls: "ktl-chip", text: `Edited since confirmed: ${report.health.editedSinceConfirmed}` });
     rest.createSpan({ cls: "ktl-chip", text: `Retired: ${report.health.retired}` });
 
@@ -359,6 +362,7 @@ export class KtlCuratorView extends ItemView {
     c.createEl("h4", { text: "Current trust" });
     const trustBox = c.createDiv({ cls: "ktl-trust" });
     trustBox.createDiv({ text: labelFor(record) });
+    for (const line of refutationLines(record)) trustBox.createDiv({ text: line });
     trustBox.createDiv({ text: `${record.reliedOnBy} other concept(s) rely on this.` });
 
     // 4. The question.
@@ -399,6 +403,9 @@ export class KtlCuratorView extends ItemView {
     const staleAfter = await this.plugin.proposeStaleAfterFor(record, root, new Date().toISOString().slice(0, 10));
     dialog.empty();
     const box = dialog.createDiv({ cls: "ktl-confirm-dialog" });
+    if (record.refutations.length > 0) {
+      box.createDiv({ text: "A confirmation does not end a refutation, and the label then gives both. An edit of the concept ends it." });
+    }
     box.createDiv({ text: `Next review proposed for ${staleAfter} - edit it if that's wrong.` });
     const input = box.createEl("input", { type: "date", value: staleAfter });
 

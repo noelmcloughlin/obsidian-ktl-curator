@@ -6,6 +6,10 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+### Added
+
+- **A refutation shows beside a concept's tier, in the health line and on the review card with its reason, and puts the concept in the queue's first group.** An edit ends it, and a confirmation does not.
+
 ### Changed
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.80.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.79.0...v0.80.0).** No plugin change.

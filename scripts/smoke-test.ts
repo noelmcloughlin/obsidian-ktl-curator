@@ -58,7 +58,7 @@ import {
   type HeadingLine,
   type HealthCounts,
 } from "../src/trust";
-import { trustLabel, handoffLabel, badgeTooltip, queueReason } from "../src/trust-label";
+import { trustLabel, handoffLabel, badgeTooltip, queueReason, refutationLabel, refutationLines } from "../src/trust-label";
 import { detectSuggestContext, withinFrontmatter, kindForKey } from "../src/suggest-context";
 import {
   normalizeVerified,
@@ -345,11 +345,12 @@ section("trust.ts - health counts: the five rungs partition the bundle, exact nu
     drafts: 2, // orders-term, other-term: draft, no human event
     reopened: 0,
     pastReview: 1, // past-review
+    refuted: 0,
     editedSinceConfirmed: 1, // edited-since-confirmed
     retired: 1, // retired-service
   };
   expect(
-    "all eight counts plus the total match the fixture exactly",
+    "every count and the total match the fixture exactly",
     JSON.stringify(health) === JSON.stringify(expected),
     `got      ${JSON.stringify(health)}\n         expected ${JSON.stringify(expected)}`
   );
@@ -523,6 +524,57 @@ section("trust.ts - automation's check counts only while it is not older than th
   expect("it comes before a concept automation checked as it stands", rankQueue([current, ended], 5)[0] === ended, "");
   expect("the tier says what became of the check", trustLabel(ended).tone === "unchecked" && trustLabel(ended).long === "Edited since automation last checked it", trustLabel(ended).long);
   expect("so does the handoff hint", handoffLabel(ended)?.text === "Edited since automation last checked it - for the curator", String(handoffLabel(ended)?.text));
+});
+
+section("trust.ts - a refutation stands until a later edit ends it", () => {
+  const edited = { generated: { by: "process:ktl-librarian", at: "2026-02-10T10:00:00Z" } };
+  const by = (actor: unknown, at?: unknown) => ({ by: actor, ...(at === undefined ? {} : { at }), reason: "Wrong." });
+  const standing = (frontmatter: Record<string, unknown>) =>
+    buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: [], mintId: (p) => p }, TODAY).refutations;
+  const count = (name: string, frontmatter: Record<string, unknown>, want: number) => {
+    const got = standing(frontmatter);
+    expect(name, got.length === want, JSON.stringify(got));
+  };
+  count("one later than the edit stands", { ...edited, refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 1);
+  count("one at the time of the edit stands", { ...edited, refuted: [by("human:ada", "2026-02-10T10:00:00Z")] }, 1);
+  count("the edit ends an earlier one", { ...edited, refuted: [by("human:ada", "2026-02-10T09:59:59Z")] }, 0);
+  count("the two times are compared as instants", { ...edited, refuted: [by("human:ada", "2026-02-10T10:30:00+02:00")] }, 0);
+  count("a later revised ends it too", { ...edited, revised: { at: "2026-02-12T10:00:00Z" }, refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 0);
+  count("so does the older timestamp, with no generated", { timestamp: "2026-02-12T10:00:00Z", refuted: [by("human:ada", "2026-02-11T10:00:00Z")] }, 0);
+  count("a later confirmation does not end it", { ...edited, refuted: [by("human:ada", "2026-02-11T10:00:00Z")], verified: [{ by: "human:bob", at: "2026-02-12" }] }, 1);
+  count("one with no time stands", { ...edited, refuted: [by("human:ada")] }, 1);
+  count("one whose time does not read stands", { ...edited, refuted: [by("human:ada", "soon")] }, 1);
+  count("each one stands beside an edit whose time does not read", { generated: { by: "process:ktl-librarian", at: "soon" }, refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("though another edit has a later one", { ...edited, revised: { at: "soon" }, refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("one stands on a concept with no recorded edit", { refuted: [by("human:ada", "2026-02-01")] }, 1);
+  count("a bare mapping is one event", { ...edited, refuted: by("human:ada", "2026-02-11") }, 1);
+  count("an entry that is no mapping is none", { ...edited, refuted: ["human:ada", null, by("human:ada", "2026-02-11")] }, 1);
+  count("an empty or blank key holds none", { ...edited, refuted: [] }, 0);
+  count("a retired concept carries none", { ...edited, status: "deprecated", refuted: [by("human:ada", "2026-02-11")] }, 0);
+
+  const persons = (["human:ada", "human:", "human:ada lovelace", "ada", "process:checker", undefined] as unknown[]).map((actor) => standing({ refuted: [by(actor, "2026-02-11")] })[0]?.byPerson);
+  expect("only human: and an id is a person, and every event counts", JSON.stringify(persons) === "[true,false,false,false,false,false]", JSON.stringify(persons));
+  const kept = standing({ ...edited, refuted: [{ by: "human:ada", at: new Date("2026-02-11T10:00:00Z"), reason: " The window is 30 days. " }, { at: "soon" }] });
+  expect("an event keeps who, when and why", JSON.stringify(kept) === '[{"by":"human:ada","byPerson":true,"at":"2026-02-11T10:00:00.000Z","reason":"The window is 30 days."},{"by":null,"byPerson":false,"at":null,"reason":null}]', JSON.stringify(kept));
+});
+
+section("trust.ts - where a refutation puts a concept in the queue", () => {
+  const generated = { by: "process:ktl-librarian", at: "2026-02-10T10:00:00Z" };
+  const concept = (path: string, frontmatter: Record<string, unknown>, question = false) =>
+    buildTrustRecord({ path, bundleRoot: "", frontmatter: { type: "Reference", generated, ...frontmatter }, headings: question ? [{ level: 2, heading: "Open questions" }] : [], mintId: (p) => p }, TODAY);
+  const person = { refuted: [{ by: "human:ada", at: "2026-02-11" }] };
+  const automation = { refuted: [{ by: "process:checker", at: "2026-02-11" }] };
+  const confirmed = { verified: [{ by: "human:bob", at: "2026-02-12" }] };
+  const asked = concept("m-asked.md", { status: "draft" }, true);
+  const order = (...records: TrustRecord[]) => rankQueueAll(records).map((r) => r.path[0]).join(" ");
+  expect("a refuted concept comes before an open question, though a person confirmed it", order(asked, concept("z.md", { ...confirmed, ...person })) === "z m", "");
+  expect("so does a refuted draft with no question", order(asked, concept("z.md", { ...person, status: "draft" })) === "z m", "");
+  expect("and a draft with a question that automation refuted", order(asked, concept("z.md", { ...automation, status: "draft" }, true)) === "z m", "");
+  expect("and a refuted concept with a question that is no draft", order(asked, concept("z.md", { ...confirmed, ...person }, true)) === "z m", "");
+  expect("one that a person sent back waits with the open questions", order(concept("z.md", { ...person, status: "draft" }, true), asked) === "m z", "");
+  expect("unless it is past its review date as well", order(asked, concept("z.md", { ...person, status: "draft", stale_after: "2026-03-01" }, true)) === "z m", "");
+  expect("a refutation that an edit ended puts it nowhere", order(concept("z.md", { ...confirmed, refuted: [{ by: "human:ada", at: "2026-02-09" }] })) === "", "");
+  expect("a tie goes by the path, whatever order the scan gives", order(concept("b.md", {}), concept("c.md", {}), concept("a.md", {})) === "a b c", "");
 });
 
 section("trust.ts - a verified key with no events reads as unchecked", () => {
@@ -1085,7 +1137,7 @@ section("edits.ts - repeated send-back hint", () => {
 // ---- trust-label.ts ----
 
 section("trust-label.ts - the shared trust-tier vocabulary", () => {
-  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel({ editedSinceChecked: false, ...r });
+  const label = (r: Pick<TrustRecord, "status" | "humanConfirmed" | "automationOnly">) => trustLabel({ editedSinceChecked: false, refutations: [], ...r });
   expect("a human-confirmed stable concept reads Confirmed", label({ status: "stable", humanConfirmed: true, automationOnly: false }).tone === "confirmed", "");
   expect("verified by automation only reads Automation", label({ status: "stable", humanConfirmed: false, automationOnly: true }).tone === "automation", "");
   expect("no verified key reads Unchecked", label({ status: "stable", humanConfirmed: false, automationOnly: false }).tone === "unchecked", "");
@@ -1156,6 +1208,40 @@ section("trust-label.ts - the badge's tooltip", () => {
   says("a confirmed concept past its review date: both", { ...confirmed, stale_after: "2026-03-01" }, "Confirmed by a person · Past its review date");
   says("a concept with no hint: the label alone", checked, "Checked by automation only");
   says("a retired concept: the label alone", { ...confirmed, status: "deprecated" }, "Retired (deprecated)");
+});
+
+section("trust-label.ts - a refutation beside the tier", () => {
+  const record = (frontmatter: Record<string, unknown>, question = false) =>
+    buildTrustRecord({ path: "c.md", bundleRoot: "", frontmatter: { type: "Reference", ...frontmatter }, headings: question ? [{ level: 2, heading: "Open questions" }] : [], mintId: (p) => p }, TODAY);
+  const says = (name: string, got: string | null, want: string | null) => expect(name, got === want, String(got));
+  const ada = { by: "human:ada", at: "2026-02-11T10:00:00Z", reason: "The window is 30 days." };
+  const checker = { by: "process:checker", at: "2026-02-15T10:00:00Z" };
+  says("a person's comes before automation's, with its own day", refutationLabel(record({ refuted: [checker, ada] })), "a person refuted this on 2026-02-11");
+  says("the day is the latest of its kind", refutationLabel(record({ refuted: [{ ...ada, at: "2026-02-20" }, ada, { by: "human:bob" }] })), "a person refuted this on 2026-02-20");
+  says("with no time, no day", refutationLabel(record({ refuted: { by: "checker/1.0" } })), "automation refuted this");
+  says("with none, no words", refutationLabel(record({})), null);
+
+  const confirmed = { verified: [{ by: "human:bob", at: "2026-02-01" }] };
+  const label = trustLabel(record({ ...confirmed, refuted: [ada] }));
+  expect("the tier keeps its tone and icon", label.tone === "confirmed" && label.icon === "check-circle", JSON.stringify(label));
+  says("the badge says both", label.short, "Confirmed · Refuted");
+  says("and so does its sentence", label.long, "Confirmed by a person · A person refuted this on 2026-02-11");
+  says("a retired concept is only retired", trustLabel(record({ ...confirmed, refuted: [ada], status: "deprecated" })).short, "Retired");
+
+  says("the tooltip: who confirmed, then who refuted", badgeTooltip(record({ ...confirmed, refuted: [ada] })), "Confirmed by bob on 2026-02-01 · A person refuted this on 2026-02-11");
+  says("the tooltip: the tier, the refutation, the hint", badgeTooltip(record({ ...confirmed, refuted: [ada], stale_after: "2026-03-01" })), "Confirmed by a person · A person refuted this on 2026-02-11 · Past its review date");
+  says("the tooltip: with no hint", badgeTooltip(record({ verified: [{ by: "process:ktl-librarian", at: "2026-02-01" }], refuted: [checker] })), "Checked by automation only · Automation refuted this on 2026-02-15");
+
+  says("the queue's reason is the refutation", queueReason(record({ ...confirmed, refuted: [ada] })), "A person refuted this on 2026-02-11");
+  says("with another reason beside it", queueReason(record({ ...confirmed, refuted: [ada], stale_after: "2026-03-01" })), "A person refuted this on 2026-02-11 · Past its review date");
+  says("a concept a person sent back", queueReason(record({ ...confirmed, refuted: [ada], status: "draft" }, true)), "A person refuted this on 2026-02-11 · Reopened - a question waits for the curator");
+
+  const lines = refutationLines(record({ refuted: [ada, { by: "process:checker" }, { at: "2026-02-12", reason: "No." }] }));
+  expect(
+    "the review card quotes each one",
+    JSON.stringify(lines) === JSON.stringify(['Refuted by ada on 2026-02-11: "The window is 30 days."', "Refuted by process:checker, with no time: no reason given", 'Refuted by an actor it does not name on 2026-02-12: "No."']),
+    JSON.stringify(lines)
+  );
 });
 
 section("trust-label.ts - why a concept waits in the queue", () => {
@@ -1518,10 +1604,12 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
   interface Expected {
     health: Record<string, number>;
     labels: Record<string, string[]>;
+    refuted: Record<string, string>;
     not_concepts: string[];
     successor: Record<string, string>;
     relied_on: Record<string, number>;
     queue: string[];
+    queue_without_refuted: string[];
   }
   const expected = JSON.parse(readFileSync(join(CONFORMANCE_DIR, "expected.json"), "utf8")) as Expected;
   const { records, notConcepts } = loadBundle(CONFORMANCE_DIR, "2030-01-01");
@@ -1536,6 +1624,7 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     drafts: health.drafts,
     reopened: health.reopened,
     past_review: health.pastReview,
+    refuted: health.refuted,
     edited_since: health.editedSinceConfirmed,
     retired: health.retired,
   };
@@ -1554,6 +1643,7 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     if (r.pastReview) out.push("past-review");
     if (r.dueSoon) out.push("due-soon");
     if (r.invalidStatus) out.push("other-status");
+    if (refutationLabel(r)) out.push("refuted");
     return out.sort();
   };
   expect("every concept of the fixture is read", records.length === Object.keys(expected.labels).length, `${records.length} records`);
@@ -1564,6 +1654,13 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
     const have = labelsOf(r);
     expect(`labels of ${bundlePath(r)}: ${want.join(", ")}`, JSON.stringify(have) === JSON.stringify(want), `got ${have.join(", ")}`);
   }
+
+  const refuted: Record<string, string> = {};
+  for (const r of [...records].sort((a, b) => bundlePath(a).localeCompare(bundlePath(b)))) {
+    const words = refutationLabel(r);
+    if (words) refuted[bundlePath(r)] = words;
+  }
+  expect("each refutation is worded as the skills word it", JSON.stringify(refuted) === JSON.stringify(expected.refuted), JSON.stringify(refuted));
 
   const successors: Record<string, string> = {};
   for (const r of records) if (r.successor) successors[bundlePath(r)] = r.successor;
@@ -1577,6 +1674,8 @@ section("conformance - the reader fixture from knowledge-trust-ladder", () => {
 
   const queue = rankQueue(records, 5).map(bundlePath);
   expect("the queue order matches", JSON.stringify(queue) === JSON.stringify(expected.queue), JSON.stringify(queue));
+  const unrefuted = rankQueue(records.filter((r) => !/\/refuted-[^/]*$/.test(r.path)), 5).map(bundlePath);
+  expect("so does the queue without the refuted cases", JSON.stringify(unrefuted) === JSON.stringify(expected.queue_without_refuted), JSON.stringify(unrefuted));
 });
 
 // ---- summary ----
