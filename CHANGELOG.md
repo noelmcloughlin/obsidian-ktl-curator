@@ -6,6 +6,10 @@ This is a fresh identity forked from [KTL Registrar](https://github.com/noelmclo
 
 ## [Unreleased]
 
+### Changed
+
+- **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.81.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.80.0...v0.81.0).** No plugin change.
+
 ## [1.9.0] - 2027-01-01
 
 ### Added
